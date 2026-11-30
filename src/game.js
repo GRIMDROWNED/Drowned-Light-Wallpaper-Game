@@ -122,7 +122,8 @@
       const jumped = drop || p.coyote > 0 || p.airJumps > 0;
       if (jumped && p.dashT > 0) { p.dashT = 0; p.vx *= 0.75; } // dash-jump keeps most of the dash's speed
       if (jumped && p.atk && !p.atk.ranged) p.atk = null;
-      if (drop) { p.dropT = 0.25; p.buffer = 0; p.onGround = false; p.y += 2; }
+      if (drop) { p.dropT = p.onPlat.trap ? 0.75 : 0.25; p.buffer = 0; // (a shaft's trapdoor: fall past its ledges, all the way down to the cave floor)
+        p.onGround = false; p.y += 2; }
       else if (p.coyote > 0) { p.vy = -P.jump; p.coyote = 0; p.buffer = 0; p.jumpT = 0; puff(p.x, p.y, 5, "rgba(150,170,160,0.5)"); }
       else if (p.airJumps > 0) { p.vy = -P.doubleJump; p.airJumps--; p.buffer = 0; p.jumpT = 0; p.flipT = 0.32; ring(p.x, p.y - 10, "rgba(" + k.color + ",0.6)"); }
     }
