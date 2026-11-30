@@ -565,6 +565,7 @@
       ctx.font = '600 11px "Inter", system-ui, sans-serif'; ctx.fillStyle = "#e8d6a0";
       ctx.fillText(`Dummy DPS ${(sum / span).toFixed(0)}  (last 5 s: ${sum})`, rx, y + 72);
     }
+    if (Wd.layered && G.scroll && !G.wall) miniMap(rx, y + 60);
     if (G.god) { ctx.font = '600 11px "Inter", system-ui, sans-serif'; ctx.fillStyle = "#ffd27a"; ctx.fillText("God mode", rx, y + 88); }
     if (G.auto && G.scroll) { // portrait: the knight fights on its own
       ctx.textAlign = "center"; ctx.font = '700 13px "Pixelify Sans", monospace';
@@ -606,6 +607,33 @@
       ctx.fillText("The light gutters…", vw / 2, R.vh * 0.42);
     }
     ctx.textAlign = "left";
+  }
+  // A layered level's map (src/rooms.js), top right: the rooms the knight has seen on the three floors, the stairs and
+  // shafts between them, the Mist Wells, the boss at the end and the knight. Rooms not yet found stay dark.
+  function miniMap(rx, y) {
+    const L = Wd.lay, p = G.player, w = 168, sc = 1 / 70, x0 = rx - w, mid = x0 + w / 2;
+    const MX = (wx) => mid + (wx - p.x) * sc, rows = [y + 2, y + 13, y + 24], rh = 7;
+    ctx.save(); ctx.beginPath(); ctx.rect(x0 - 2, y - 2, w + 4, 36); ctx.clip();
+    ctx.fillStyle = "rgba(6,10,12,0.55)"; ctx.fillRect(x0 - 2, y - 2, w + 4, 36);
+    const col = ["#7d86b8", "#8fa07a", "#a0805a"];
+    for (const c of L.cells) {
+      if (!c.seen) continue;
+      const a = MX(c.x0), b = MX(c.x1);
+      if (b < x0 || a > x0 + w) continue;
+      ctx.fillStyle = c.nook ? "#b07ac0" : col[c.t]; ctx.fillRect(a, rows[c.t], b - a - 0.5, rh);
+    }
+    ctx.fillStyle = "#f0d890";
+    for (const c of L.conns) {
+      const seen = L.cells.some((k) => k.seen && k.x0 <= c.x0 + 10 && k.x1 >= c.x0 - 10 && k.t === 1);
+      if (!seen) continue;
+      if (c.kind === "shaft") ctx.fillRect(MX(c.cx) - 0.5, rows[1] + rh - 1, 1.5, rows[2] - rows[1] + 1);
+      else ctx.fillRect(MX(c.x0 + 180) - 0.5, rows[0] + rh - 1, 1.5, rows[1] - rows[0] + 1);
+    }
+    for (const wl of DS.Explore.wells) { const c = L.cells.find((k) => k.t === 2 && k.seen && wl.x >= k.x0 && wl.x <= k.x1); if (c) { ctx.fillStyle = wl.lit ? "#ffd27a" : "#5a6a70"; ctx.fillRect(MX(wl.x) - 1.5, rows[2] + 1.5, 3, 4); } }
+    if (G.bossX) { ctx.fillStyle = "#e05050"; ctx.fillRect(MX(G.bossX + 600) - 2, rows[1], 4, rh); }
+    const pr = rows[Wd.tierOf(p.y - 10)];
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(mid - 1.5, pr + 1, 3, rh - 2);
+    ctx.restore();
   }
   function bar(x, y, w, h, f, c, bg) {
     ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
