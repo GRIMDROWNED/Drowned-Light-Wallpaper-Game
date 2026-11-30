@@ -4,13 +4,24 @@
 (function (DS) {
   // The world is either the old arena or a scrolling level (Robert 2026-11-18: "make it a scroller").
   // solids/plats are filled in place by arena() / level(); W is the current world width.
-  const H = 1000, FLOOR = 860;
+  const FLOOR = 860, RM = DS.Rooms;
+  let H = 1000, BOTTOM = FLOOR; // a layered level (src/rooms.js) goes down to its caves' floor
   const solids = [], plats = [], spawns = [];
   const W0 = 2400;
-  function frame(w) { // floor and the two end walls
+  // a layered level's route, stairs and shafts, rooms (for the map) and spots for the mist and pickups (src/rooms.js)
+  const lay = { route: [], conns: [], cells: [], spots: [], caves: [] };
+  let tail = null; // a layered level's ground past the last column built (the flat floor is one long solid)
+  function frame(w, layered) { // floor and the two end walls
     solids.length = 0; plats.length = 0; spawns.length = 0;
-    solids.push({ x: -200, y: FLOOR, w: w + 400, h: 300, kind: "floor" },
-      { x: -200, y: -400, w: 240, h: H + 600, kind: "wall" }, { x: w - 40, y: -400, w: 240, h: H + 600, kind: "wall" });
+    for (const k in lay) lay[k].length = 0;
+    World.layered = !!layered; BOTTOM = layered ? RM.LOW : FLOOR; H = layered ? RM.LOW + 160 : 1000; World.H = H;
+    solids.push({ x: -200, y: BOTTOM, w: w + 400, h: 300, kind: "floor" },
+      { x: -200, y: -800, w: 240, h: H + 1000, kind: "wall" }, { x: w - 40, y: -800, w: 240, h: H + 1000, kind: "wall" });
+    tail = null;
+    if (layered) { // solid ground under the start and past the last column
+      solids.push({ x: -200, y: FLOOR, w: START + 200, h: BOTTOM - FLOOR, kind: "earth" });
+      tail = { x: START, y: FLOOR, w: w + 400 - START, h: BOTTOM - FLOOR, kind: "earth" }; solids.push(tail);
+    }
     spawns.push({ x: 120, y: FLOOR }, { x: w - 120, y: FLOOR });
     World.W = w; L && L.cache.clear();
   }
@@ -29,13 +40,32 @@
   const POOL = [["footman", 0], ["revenant", 0], ["squire", 1], ["archer", 1], ["defiler", 2], ["blackguard", 3], ["hexbearer", 3]];
   const SEG = 1200, START = 700, BOSS_W = 1900;
   let gen = null;
-  function begin(n, seed) {
+  function begin(n, seed, played) {
     theme(n);
-    frame(START + 2400);
-    gen = { r: rng(seed), n, i: 0, x: START, done: null };
+    const layered = RM.on(themeName);
+    frame(START + 2400, layered);
+    gen = { r: rng(seed), n, i: 0, x: START, done: null, layered, played: !!played, queue: [], bx: START };
   }
   function ends(w) { // move the floor's end and the right wall to w
     solids[0].w = w + 400; solids[2].x = w - 40; spawns[1].x = w - 120; World.W = w;
+    if (tail) { tail.x = gen.bx; tail.w = w + 400 - gen.bx; L && L.cache.delete(tail); }
+  }
+  // a layered level's next column (src/rooms.js): its rooms, stairs and shafts, and its ambushes (one per floor)
+  function column() {
+    if (!gen.queue.length) RM.plan(gen, lay);
+    const c = gen.queue.shift();
+    gen.bx = c.x0 + RM.RW;
+    return RM.column(c, gen.r, solids, plats, lay, pool);
+  }
+  // the Drowned for a column's ambush: tier 1 (main) as many as the old stretches had; the upper room one fewer and
+  // mostly archers; the caves two fewer
+  function pool(i, tier, less) {
+    const r = gen.r, n = gen.n;
+    const avail = POOL.filter((t) => t[1] <= n + Math.floor(i / 2)).map((t) => t[0]);
+    const count = Math.max(1, Math.min(9, 2 + Math.floor(i * 0.6) + n) + (less || 0));
+    const out = [];
+    for (let j = 0; j < count; j++) out.push(tier === 0 && j % 2 === 0 && avail.includes("archer") ? "archer" : avail[r() * avail.length | 0]);
+    return out;
   }
   function stretch() {
     const r = gen.r, x0 = gen.x, n = gen.n, i = gen.i;
@@ -58,14 +88,17 @@
     gen.i++; gen.x += SEG;
     return { x: x0, foes, at };
   }
-  function extend(toX) {
+  // (flush: build the rest of a layered section too, before the boss's clearing goes on the end)
+  function extend(toX, flush) {
     const enc = [];
     if (!gen || gen.done) return enc;
+    if (gen.layered) { while (gen.bx < toX || flush && gen.queue.length) enc.push(...column()); ends(gen.bx + 2400); return enc; }
     while (gen.x < toX) enc.push(stretch());
     ends(gen.x + 2400);
     return enc;
   }
   function finish(type) { // the boss's clearing: flat, two ledges to dodge onto
+    if (gen.layered) { while (gen.queue.length) column(); gen.x = gen.bx; } // finish the section under way
     const bossX = gen.x, a = { x: bossX + 350, y: 700, w: 220 }, b = { x: bossX + 1250, y: 700, w: 220 };
     plats.push(a, b); ends(bossX + BOSS_W);
     gen.done = { bossX, plats: [a, b] };
@@ -81,12 +114,14 @@
     if (beforeX < 1000) return;
     for (let i = solids.length - 1; i >= 3; i--) if (solids[i].x + solids[i].w < beforeX) { L && L.cache.delete(solids[i]); solids.splice(i, 1); }
     for (let i = plats.length - 1; i >= 0; i--) if (plats[i].x + plats[i].w < beforeX) { L && L.cache.delete(plats[i]); plats.splice(i, 1); }
+    for (const k of ["route", "conns", "cells"]) { const a = lay[k]; for (let i = a.length - 1; i >= 0; i--) if (a[i].x1 < beforeX) a.splice(i, 1); }
+    lay.spots = lay.spots.filter((s) => s.x > beforeX); lay.caves = lay.caves.filter((s) => s.b > beforeX);
     solids[1].x = Math.max(solids[1].x, beforeX - 240); spawns[0].x = solids[1].x + 360;
   }
   // a whole level at once (landscape play)
   function level(n, seed, segs) {
-    begin(n, seed);
-    const enc = extend(START + (segs || 6 + Math.min(4, n)) * SEG);
+    begin(n, seed, true);
+    const enc = extend(START + (segs || 6 + Math.min(4, n)) * SEG, true);
     const boss = finish(DS.bossFor(n)); enc.push(boss);
     return { enc, bossX: boss.bossX };
   }
@@ -134,7 +169,7 @@
   }
   // The highest surface at or below y under x.
   function surfaceBelow(x, y) {
-    let best = FLOOR;
+    let best = BOTTOM;
     for (const s of solids) if (x > s.x && x < s.x + s.w && s.y >= y - 1 && s.y < best) best = s.y;
     for (const p of plats) if (x > p.x && x < p.x + p.w && p.y >= y - 1 && p.y < best) best = p.y;
     return best;
@@ -268,6 +303,22 @@ function ground(pal){
   for(let k=0;k<18;k++){const x=r()*TILE|0;px(g,x,o-2,k%3?P.f[0]:P.f[1]);px(g,x,o-1,P.g[1]);}
   return c;
 }
+// a layered level's rock (src/rooms.js): the earth between the floors, in the map's dirt colours, and the darker
+// back wall of its caves
+function rock(pal,back){
+  const P=GROUND[pal]||GROUND.shallows, h=128, c=mk(TILE,h), g=c.getContext('2d'), r=rng(back?57:43);
+  const base=back?[P.d[4],P.crack[0],P.d[4]]:[P.d[2],P.d[3],P.d[3]];
+  for(let y=0;y<h;y++)for(let x=0;x<TILE;x++){const n=Math.sin(x*0.09+Math.sin(y*0.13)*2)+Math.sin(y*0.21+x*0.03);
+    px(g,x,y,n>0.9?base[0]:n<-0.9&&(x+y)%2?base[1]:base[2]);}
+  for(let k=0;k<(back?16:34);k++){const x=r()*TILE|0,y=r()*h|0,rw=2+r()*4,rh=rw*0.7; // stones
+    for(let Y=-5;Y<=5;Y++)for(let X=-7;X<=7;X++){const d=(X/rw)**2+(Y/rh)**2;if(d>1.3)continue;
+      const col=back?(d>0.9?P.crack[0]:'#1c1a1c'):(d>0.95?'#16110f':(X<0&&Y<0)?'#6a6b70':(Y>0)?'#34353b':'#4c4d54');
+      px(g,(x+X+TILE)%TILE,(y+Y+h)%h,col);}}
+  for(let k=0;k<(back?30:20);k++){let x=r()*TILE,y=r()*h;const len=8+r()*20|0; // cracks and roots
+    for(let j=0;j<len;j++){px(g,(x|0+TILE)%TILE,(y|0+h)%h,back?'#070606':P.crack[k%3?0:1]);x+=(r()-0.5)*1.8;y+=0.8;}}
+  if(back)for(let x=0;x<TILE;x+=2)for(let y=x%4;y<h;y+=4)px(g,x,y,'rgba(0,0,0,0.35)'); // dimmer: it is far back
+  return c;
+}
 function reeds(){
   const c=mk(TILE,40),g=c.getContext('2d'),r=rng(33);
   for(let k=0;k<26;k++){const x=r()*TILE|0;const n=3+r()*4|0;
@@ -399,6 +450,7 @@ function reeds(){
   function groundFor(t) { return grounds[t.ground] || (grounds[t.ground] = ground(t.ground)); }
   function build() {
     L = { sky: sky(), clouds: clouds(), hills: hills(), far: trees(5, true), mid: trees(8, false), reeds: reeds(), ground: groundFor(T), wall: wall(20, 600), cache: new Map() };
+    L.rocks = {};
     const r = rng(77); L.wisps = []; for (let i = 0; i < 14; i++) L.wisps.push({ x: r() * TILE, y: 60 + r() * 80, p: r() * 6 });
   }
   // a platform's drawing, made once; tag says which art it was made from, so it is redrawn once the theme's pictures load
@@ -498,14 +550,54 @@ function reeds(){
     return c;
   }
 
+  // a picture repeated over a rectangle of the screen, fixed to the world (so it scrolls with the ground)
+  function fillRect(g, img, cam, x, y, w, h) {
+    if (w <= 0 || h <= 0) return;
+    const tw = img.width, th = img.height, ox = Math.round(cam.x / 2), oy = Math.round(cam.y / 2);
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    const x0 = x - (((x + ox) % tw) + tw) % tw, y0 = y - (((y + oy) % th) + th) % th;
+    for (let ty = y0; ty < y + h; ty += th) for (let tx = x0; tx < x + w; tx += tw) g.drawImage(img, tx, ty);
+    g.restore();
+  }
+  // a layered level's ground: the caves' back wall, then the earth and rock over it, grass on the earth's top,
+  // roots hanging from the cave roofs (src/rooms.js)
+  function drawLayers(g, cam, lw, lh, X, Y, vis) {
+    const pal = T.ground, rk = L.rocks[pal] || (L.rocks[pal] = { earth: rock(pal), back: rock(pal, true) });
+    const by0 = Math.max(0, Y(FLOOR + 30)), by1 = Math.min(lh, Y(BOTTOM) + 4);
+    fillRect(g, rk.back, cam, 0, by0, lw, by1 - by0);
+    for (const s of solids) {
+      if (s.kind !== "earth" && s.kind !== "rock" && s.kind !== "floor" || !vis(s.x, s.w)) continue;
+      const x = X(s.x), y = Y(s.y), w = X(s.x + s.w) - x, h = Math.min(lh - y, Math.round(s.h / 2));
+      if (y > lh || y + h < 0) continue;
+      fillRect(g, rk.earth, cam, x, y, w, h);
+      if (s.kind === "rock") { // a boulder in the cave: lit top, dark rim
+        g.fillStyle = "#0a0807"; g.fillRect(x, y, w, 1); g.fillRect(x, y, 1, h); g.fillRect(x + w - 1, y, 1, h);
+        g.fillStyle = (GROUND[pal] || GROUND.shallows).g[2]; for (let i = 1; i < w - 1; i += 2) g.fillRect(x + i, y + 1, 1, 1 + ((i * 7) % 3 === 0 ? 1 : 0));
+      } else if (!s.under) { // grass on top, clipped to this piece of ground
+        g.save(); g.beginPath(); g.rect(x, y - 8, w, Math.min(h, 64) + 8); g.clip();
+        tiled(g, L.ground, cam.x / 2, y - 8, lw); g.restore();
+      }
+      if (s.y + s.h <= BOTTOM - 1 && s.kind === "earth" && Y(s.y + s.h) > 0) { // the roof of a cave: roots and drips hang from it
+        const yb = Y(s.y + s.h);
+        g.fillStyle = "#0a0807"; g.fillRect(x, yb - 1, w, 2);
+        for (let i = 0; i < w; i += 3) { const wx = Math.round(cam.x / 2) + x + i, n = (wx * 37) % 11; if (n < 4) { g.fillStyle = n ? "#1d1712" : "#2c3a22"; g.fillRect(x + i, yb, 1, 2 + n * 2); } }
+      }
+    }
+    for (const sp of lay.spots) if (sp.kind === "roots" && vis(sp.x - 120, 240)) { // a curtain of hanging roots
+      const x = X(sp.x), y = Y(sp.y);
+      for (let i = -50; i < 50; i += 2) { const n = ((i + 60) * 13) % 17; g.fillStyle = n % 3 ? "#1d1712" : "#2c3a22"; g.fillRect(x + i, y, 1, 6 + n * 2); }
+    }
+  }
+
   // terrain, in low-res screen pixels
   function drawWorld(g, cam, lw, lh) {
     if (!L) build();
     const X = (wx) => Math.round((wx - cam.x) / 2), Y = (wy) => Math.round((wy - cam.y) / 2), fy = Y(FLOOR);
     const vis = (x, w) => X(x) < lw + 4 && X(x + w) > -4;
     const pa = T.plats && T.atlas && T.atlas.complete && T.atlas.naturalWidth ? T : null, tag = pa ? themeName : "code";
+    if (World.layered) drawLayers(g, cam, lw, lh, X, Y, vis);
     // posts first, then planks
-    for (const p of plats) if (!p.ride && vis(p.x, p.w)) for (const wx of [p.x + 12, p.x + p.w - 20]) { // (ride: a creature's back, drawn by its module)
+    for (const p of plats) if (!p.ride && !p.trap && vis(p.x, p.w)) for (const wx of [p.x + 12, p.x + p.w - 20]) { // (ride: a creature's back, drawn by its module)
       const y0 = Y(p.y) + 6, y1 = Y(surfaceBelow(wx + 4, p.y + 12));
       if (pa) { const ps = T.posts || ["post1", "post2", "post3", "post4"]; post(g, ps[((wx / 7) | 0) % ps.length], X(wx) + 2, y0 - 4, y1 + 2); continue; }
       g.fillStyle = "#160e0b"; g.fillRect(X(wx) - 1, y0, 6, y1 - y0);
@@ -513,8 +605,7 @@ function reeds(){
       g.fillStyle = "#6b5034"; g.fillRect(X(wx), y0, 1, y1 - y0);
     }
     for (const s of solids) if (s.kind === "stone" && vis(s.x, s.w)) g.drawImage(art(s, () => pa && pa.rects.block3 ? block(Math.round(s.w / 2), Math.round(s.h / 2)) : stone(s.w / 2, s.h / 2), pa && pa.rects.block3 ? tag : "code"), X(s.x), Y(s.y)); // a map without its blocks yet keeps the code stone
-    g.fillStyle = "#181210"; g.fillRect(0, fy + 60, lw, Math.max(0, lh - fy - 60));
-    tiled(g, L.ground, cam.x / 2, fy - 8, lw);
+    if (!World.layered) { g.fillStyle = "#181210"; g.fillRect(0, fy + 60, lw, Math.max(0, lh - fy - 60)); tiled(g, L.ground, cam.x / 2, fy - 8, lw); }
     for (const s of solids) {
       if (s.kind !== "wall") continue;
       const x0 = X(s.x), w = Math.round(s.w / 2);
@@ -526,6 +617,7 @@ function reeds(){
     for (const p of plats) if (!p.ride && vis(p.x, p.w)) g.drawImage(art(p, () => pa ? walk(Math.round(p.w / 2), p.x) : wood(p.w / 2), tag), X(p.x), Y(p.y) - (pa ? 2 : 0));
   }
 
-  const World = DS.World = { theme, get themeName() { return themeName; }, W: W0, H, FLOOR, solids, plats, spawns, arena, level, begin, extend, finish, unfinish, prune, move, groundAt, solidAt, surfaceBelow, drawBackdrop, drawNear, drawWorld };
+  const World = DS.World = { theme, get themeName() { return themeName; }, W: W0, H, FLOOR, lay, layered: false, tierOf: RM.tierOf,
+    get BOTTOM() { return BOTTOM; }, solids, plats, spawns, arena, level, begin, extend, finish, unfinish, prune, move, groundAt, solidAt, surfaceBelow, drawBackdrop, drawNear, drawWorld };
   arena();
 })(window.DS = window.DS || {});

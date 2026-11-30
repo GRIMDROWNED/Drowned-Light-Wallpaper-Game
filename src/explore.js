@@ -83,12 +83,14 @@
 
   // ---------------- building a level's mist and pickups ----------------
   function rng(seed) { let s = seed >>> 0 || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-  const floorAt = (x) => { // the floor or a stone's top under x (never a plank: wells and floor pickups sit on the ground)
-    let y = Wd.FLOOR;
-    for (const s of Wd.solids) if (s.kind === "stone" && x > s.x && x < s.x + s.w && s.y < y) y = s.y;
+  // the floor or a stone's top under x (never a plank: wells and floor pickups sit on the ground); from = how high to
+  // start looking (a layered level has ground on three floors: src/rooms.js)
+  const floorAt = (x, from) => {
+    let y = Wd.layered ? Wd.BOTTOM : Wd.FLOOR;
+    for (const s of Wd.solids) if (s.kind !== "wall" && x > s.x && x < s.x + s.w && s.y < y && (from == null ? s.kind === "stone" : s.y >= from - 1)) y = s.y;
     return y;
   };
-  const clearFloor = (x) => !Wd.solidAt(x, Wd.FLOOR - 5) && !Wd.solidAt(x - 30, Wd.FLOOR - 5) && !Wd.solidAt(x + 30, Wd.FLOOR - 5);
+  const clearFloor = (x, y) => { y = y == null ? Wd.FLOOR : y; return !Wd.solidAt(x, y - 5) && !Wd.solidAt(x - 30, y - 5) && !Wd.solidAt(x + 30, y - 5) && Wd.groundAt(x - 30, y) && Wd.groundAt(x + 30, y); };
 
   E.clear = function () { E.on = false; E.scenic = false; E.genX = 0; E.patches = []; E.items = []; E.traps = []; E.wells = []; E.thrown = []; E.opened = []; syncFlareBtn(); };
   E.reset = function () { E.relics = []; E.flares = FLARE.start; E.light = LIGHT.max; }; // a fresh run
@@ -111,7 +113,7 @@
     const k = w.guard; k.up = true; k.free = false;
     k.foes = k.kinds.map((type, i) => {
       const side = i % 2 ? 1 : -1, x = w.x + side * (GUARD.spread[0] + Math.floor(i / 2) * GUARD.spread[1]);
-      const e = DS.spawnFoe(type, x, floorAt(x));
+      const e = DS.spawnFoe(type, x, floorAt(x, Wd.layered ? w.y - 60 : undefined));
       e.hp = e.max = Math.round(e.d.hp * (1 + GUARD.hp * G.level)); e.post = w.x; e.dir = -side;
       return e;
     });
@@ -126,6 +128,7 @@
     if (!bossX) return; // the endless run: none of it
     E.on = true; E.light = LIGHT.max;
     if (n % 10 === 0) E.relics = []; // relics last until the map changes
+    if (Wd.layered) return buildLayered(n, bossX);
     const r = rng(1000 + n * 7919 + 13), lo = 1400, hi = bossX - 300;
     // the mist: 2 patches on level 1, up to 4 later, never on the opening stretch or the boss clearing
     const want = Math.min(4, 2 + Math.floor(n / 3));
@@ -190,6 +193,71 @@
     if (n >= 2) { const s = take(high); if (s) item("ember", s.x, s.y); }
     syncFlareBtn();
   };
+  // A layered level (src/rooms.js): the Hollow Mist fills the caves, each with its Mist Well in the middle; the relic
+  // waits in a cellar nook (or deep in a cave), the kit sigil in an attic nook or on the highest perch, pages in the
+  // mist and up on the rooftops, embers and oil on the rooftops and cave ledges. Visible traps on the main floor.
+  function buildLayered(n, bossX) {
+    const r = rng(1000 + n * 7919 + 13), lo = 1400, hi = bossX - 300, lay = Wd.lay;
+    const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = r() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const spots = (k) => shuffle(lay.spots.filter((s) => s.kind === k && s.x > lo - 600 && s.x < hi));
+    const secret = spots("secret"), cellar = spots("cellar"), perch = spots("perch"), upper = spots("upper"), ledge = spots("ledge");
+    const take = (...lists) => { for (const l of lists) if (l.length) return l.shift(); return null; };
+    const item = (kind, x, y, extra) => {
+      for (let k = 0; k < 8 && E.items.some((o) => Math.abs(o.x - x) < 60 && Math.abs(o.y - y) < 40); k++) x += 70;
+      if (!Wd.groundAt(x, y)) y = floorAt(x, y - 40);
+      E.items.push(Object.assign({ kind, x, y, t: r() * 6 }, extra));
+    };
+    const trap = (x, y, kinds, seen) => {
+      if (!clearFloor(x, y) || E.traps.some((t) => Math.abs(t.x - x) < 140 && Math.abs(t.y - y) < 60)) return;
+      const kind = kinds[r() * kinds.length | 0];
+      E.traps.push({ kind, x, y, w: kind === "spikes" ? 70 : 60, cd: 0, seen, t: 0 });
+    };
+    const caves = lay.caves.filter((c) => c.a > lo - 600 && c.b < hi + 300).map((c) => Object.assign({ y0: Wd.FLOOR + 130, y1: Wd.BOTTOM + 10, fy: Wd.BOTTOM }, c));
+    // as many patches as a flat level had (2 on level 1, up to 4): when the caves are fewer, mist also lies on stretches
+    // of the main floor with no cave under them (between the rooftops and the ground)
+    const want = Math.min(4, 2 + Math.floor(n / 3));
+    for (const cell of shuffle(lay.cells.filter((k) => k.t === 1 && k.x0 > lo && k.x1 < hi && !lay.caves.some((c) => c.a < k.x1 && c.b > k.x0)))) {
+      if (caves.length >= want) break;
+      if (caves.some((c) => c.a < cell.x1 + 600 && c.b > cell.x0 - 600)) continue;
+      caves.push({ a: cell.x0 + 100, b: cell.x1 - 100, well: cell.x0 + 640, y0: 600, y1: Wd.FLOOR + 130, fy: Wd.FLOOR });
+    }
+    caves.sort((p, q) => p.a - q.a);
+    caves.forEach((c, qi) => { // each cave fills with mist; its well in the middle, guarded
+      const q = { a: c.a, b: c.b, y0: c.y0, y1: c.y1, fy: c.fy, fade: 1, cleared: false };
+      E.patches.push(q);
+      const wy = floorAt(c.well, q.y0);
+      E.wells.push({ x: c.well, y: wy, patch: q, charge: 0, lit: false, guard: keepers(n, qi, r) });
+      item("oil", c.a + 300, floorAt(c.a + 300, q.y0));
+      if (qi % 2 === 0) item("flare", c.a - 160, floorAt(c.a - 160, Wd.FLOOR - 40));
+      const traps = 2 + (n >= 3 ? 1 : 0) + (n >= 7 ? 1 : 0);
+      for (let k = 0; k < traps * 4 && E.traps.filter((t) => t.x > q.a && t.x < q.b).length < traps; k++) {
+        const x = q.a + 320 + r() * (q.b - q.a - 640);
+        if (Math.abs(x - c.well) > 150) trap(x, floorAt(x, q.y0), n < 2 ? ["spikes", "snare"] : ["spikes", "snare", "rune"], false);
+      }
+      const deep = c.b - 330;
+      item(qi === 0 && !cellar.length ? "relic" : qi === 1 ? "ember" : "oil", deep, floorAt(deep, q.y0));
+    });
+    // a few visible traps out on the main floor (to learn them), from level 2 on
+    if (n >= 1) for (let x = lo; x < hi; x += 1100 + r() * 700) trap(x, Wd.FLOOR, ["spikes", "snare"], true);
+    // secrets: the relic in a cellar, the kit sigil in an attic or up high
+    const cel = take(cellar); if (cel) item("relic", cel.x, cel.y);
+    const kit = G.player ? G.player.kitId : G.kit;
+    if (!(sigils[kit] || []).includes(n) && kitLevel(kit) < KITLV.max) {
+      const s = take(secret, perch, upper, ledge);
+      if (s) item("sigil", s.x, s.y); else item("sigil", hi - 200, Wd.FLOOR);
+    }
+    // three pages: one deep in the mist, two in the secret places and up high
+    for (let i = 0; i < 3; i++) {
+      if (pages.includes(n + ":" + i)) continue;
+      const c = caves[i % Math.max(1, caves.length)];
+      const s = i === 0 && c ? { x: c.a + (c.b - c.a) * 0.8, y: floorAt(c.a + (c.b - c.a) * 0.8, Wd.FLOOR + 130) } : take(secret, perch, upper, ledge) || { x: lo + i * 600, y: Wd.FLOOR };
+      item("page", s.x, s.y, { key: n + ":" + i });
+    }
+    // embers, oil and flares up on the rooftops and the cave ledges
+    for (const kind of ["ember", "ember", "oil", "oil", "flare", n >= 2 ? "ember" : "oil"]) { const s = take(perch, upper, ledge, secret); if (s) item(kind, s.x, s.y); }
+    syncFlareBtn();
+  }
+
   // The wallpaper and the portrait auto-fight (Robert 2026-11-23: "add some of these features to the wallpaper"): the
   // endless run gets mist banks, Mist Wells the knight lights as it passes, glowing oil and embers, flares it throws
   // into the mist and traps that only catch the Drowned. Looks only: no lantern drain, no pages, sigils or relics.
@@ -198,6 +266,22 @@
     if (!E.on) return;
     if (!E.scenic) { E.scenic = true; E.rng = E.rng || rng(777); E.genX = Math.max(E.genX || 0, G.player.x + 1800); }
     const r = E.rng;
+    if (Wd.layered) { // the caves fill with mist as they are dug, each with a well the knight lights in passing
+      for (const c of Wd.lay.caves) {
+        if (c.mist || c.b > toX) continue;
+        c.mist = true;
+        const q = { a: c.a, b: c.b, y0: Wd.FLOOR + 130, y1: Wd.BOTTOM + 10, fy: Wd.BOTTOM, fade: 1, cleared: false };
+        E.patches.push(q);
+        E.wells.push({ x: c.well, y: floorAt(c.well, q.y0), patch: q, charge: 0, lit: false });
+        for (let k = 0; k < 3; k++) { const x = c.a + 320 + r() * (c.b - c.a - 640), y = floorAt(x, q.y0); if (Math.abs(x - c.well) > 150 && clearFloor(x, y) && !E.traps.some((t) => Math.abs(t.x - x) < 140)) { const kind = ["spikes", "snare", "rune"][r() * 3 | 0]; E.traps.push({ kind, x, y, w: kind === "spikes" ? 70 : 60, cd: 0, seen: false, t: 0 }); } }
+        E.items.push({ kind: r() < 0.5 ? "oil" : "ember", x: c.b - 330, y: floorAt(c.b - 330, q.y0), t: r() * 6 });
+      }
+      for (const s of Wd.lay.spots) if (!s.lit && s.x < toX && (s.kind === "perch" || s.kind === "upper" || s.kind === "ledge" || s.kind === "secret")) {
+        s.lit = true; if (r() < 0.5) E.items.push({ kind: ["oil", "ember", "flare"][r() * 3 | 0], x: s.x, y: s.y, t: r() * 6 });
+      }
+      E.genX = toX;
+      return;
+    }
     while (E.genX < toX) {
       const x0 = E.genX, seg = 1800 + r() * 1400;
       E.genX += seg;
@@ -226,19 +310,20 @@
   };
 
   // ---------------- the mist and the knight ----------------
-  function patchAt(x) { for (const q of E.patches) if (!q.cleared && x > q.a && x < q.b) return q; return null; }
-  E.inMist = (x) => !!patchAt(x);
+  // (a layered level's mist fills only its caves: y0..y1; the flat levels' mist stands from the sky to the mud)
+  function patchAt(x, y) { for (const q of E.patches) if (!q.cleared && x > q.a && x < q.b && (q.y0 == null || y == null || y > q.y0 && y < q.y1)) return q; return null; }
+  E.inMist = (x, y) => !!patchAt(x, y);
   E.hidden = function (e) { // in mist the Drowned can't see the knight past its light
     if (!E.on || e.alerted || e.d.boss) return false;
     const p = G.player;
-    if (!patchAt(p.x)) return false;
+    if (!patchAt(p.x, p.y - 10)) return false;
     const r = radius() * (has("hood") ? 0.55 : 0.8);
     if (Math.hypot(e.x - p.x, e.y - p.y) < r) { e.alerted = true; return false; }
     return true;
   };
   E.strike = function (e, opt) { // the first blow on a Drowned that hasn't noticed you
     if (!E.on || opt.trap) return 1;
-    const unseen = !e.alerted && !e.d.boss && !e.d.dummy && patchAt(G.player.x);
+    const unseen = !e.alerted && !e.d.boss && !e.d.dummy && patchAt(G.player.x, G.player.y - 10);
     e.alerted = true;
     if (!unseen) return 1;
     fx().text(e.x, e.y - e.h - 24, "UNSEEN", "#d0e8ff", 13);
@@ -257,7 +342,7 @@
     if (!E.on) return;
     const p = G.player;
     // the lantern drains in mist (not while the knight fights on its own)
-    const q = patchAt(p.x);
+    const q = patchAt(p.x, p.y - 10);
     if (q && !p.dead && !G.auto && !E.scenic) {
       E.light = Math.max(0, E.light - LIGHT.drain * (has("wick") ? 0.7 : 1) * DS.Loot.drainMult() * dt);
       if (E.light <= 0 && !G.god) { // the mist eats the knight
@@ -271,7 +356,7 @@
     const ls = lights();
     for (const t of E.traps) {
       t.cd = Math.max(0, t.cd - dt); t.fired = Math.max(0, (t.fired || 0) - dt); t.t += dt;
-      if (!t.seen && (!patchAt(t.x) || ls.some((l) => Math.hypot(l[0] - t.x, l[1] - t.y) < l[2] * 0.85))) t.seen = true;
+      if (!t.seen && (!patchAt(t.x, t.y - 5) || ls.some((l) => Math.hypot(l[0] - t.x, l[1] - t.y) < l[2] * 0.85))) t.seen = true;
     }
     if (!p.dead) {
       traps(p, dt);
@@ -280,7 +365,7 @@
       if (p.snareT > 0) { p.snareT -= dt; p.x = p.snareX; p.vx = 0; if (I.p.jump || I.p.dash) { p.snareT -= 0.25; fx().spark(p.x, p.y - 10, "#8a6a40", 3); } }
       if (I.p.flare) throwFlare(p);
       if (G.auto) { // the knight on its own throws a flare ahead into a bank of mist
-        const q2 = patchAt(p.x); // half the time, once well inside, so the mist is seen first
+        const q2 = patchAt(p.x, p.y - 10); // half the time, once well inside, so the mist is seen first
         if (q2 && !q2.flared && p.x > q2.a + 260) { q2.flared = true; if (E.flares > 0 && Math.random() < 0.5) throwFlare(p); }
       }
     }
@@ -337,7 +422,7 @@
       if (w.lit) continue;
       const k = w.guard;
       if (k && !E.scenic && k.kinds.length && !k.free) {
-        if (!k.up) { if (Math.abs(p.x - w.x) < GUARD.near) raiseKeepers(w); }
+        if (!k.up) { if (Math.abs(p.x - w.x) < GUARD.near && (!Wd.layered || Math.abs(p.y - w.y) < 300)) raiseKeepers(w); } // (in its cave)
         else if (keepersLeft(w) === 0) { k.free = true; fx().text(w.x, w.y - 110, "The well is free", "#ffd27a", 14); fx().ring(w.x, w.y - 30, "rgba(255,210,120,0.6)"); }
         else {
           if (k.foes.some((f) => f.alerted)) for (const f of k.foes) f.alerted = true; // one sees you, they all do
@@ -353,7 +438,7 @@
       if (w.charge >= 1) {
         w.lit = true; w.patch.cleared = true;
         E.light = Math.min(LIGHT.max, E.light + LIGHT.wellOil);
-        G.checkpoint = Math.max(G.checkpoint, w.x - 60);
+        if (w.x - 60 > G.checkpoint) { G.checkpoint = w.x - 60; G.checkY = w.y; }
         if (!E.scenic) G.banner = { txt: "Mist Well lit", t: 0 };
         if (!E.scenic) note("The mist burns away for good. You will wake here if you fall.");
         fx().ring(w.x, w.y - 30, "rgba(255,210,120,0.9)"); fx().shake(4);
@@ -544,12 +629,14 @@
       const gr = m.createLinearGradient(a - edge, 0, b + edge, 0), w = b - a + edge * 2;
       gr.addColorStop(0, "rgba(22,28,25,0)"); gr.addColorStop(edge * 1.6 / w, `rgba(22,28,25,${al})`);
       gr.addColorStop(1 - edge * 1.6 / w, `rgba(22,28,25,${al})`); gr.addColorStop(1, "rgba(22,28,25,0)");
-      m.fillStyle = gr; m.fillRect(a - edge, 0, w, lh);
+      m.fillStyle = gr;
+      if (q.y0 == null) m.fillRect(a - edge, 0, w, lh);
+      else { const t0 = Math.round(Y(q.y0)), t1 = Math.round(Y(q.y1)); m.fillRect(a - edge, t0, w, t1 - t0); } // a cave's mist
       // slow pale banks rolling through it, heavier near the ground: stepped blobs in the pixel style
       for (let i = 0; i < 16; i++) {
         const span = b - a + 80, wx = a - 40 + (((i * 131 + t * (5 + (i % 3) * 3)) % span) + span) % span;
-        const wy = Y(Wd.FLOOR) - 6 - ((i * 47) % 200) + Math.sin(t * 0.5 + i * 1.7) * 4, ww = 30 + (i % 5) * 12;
-        const al2 = (0.07 + (i % 3) * 0.03) * q.fade * (wy > Y(Wd.FLOOR) - 80 ? 1.4 : 1);
+        const wy = Y(q.fy || Wd.FLOOR) - 6 - ((i * 47) % (q.y0 == null ? 200 : 140)) + Math.sin(t * 0.5 + i * 1.7) * 4, ww = 30 + (i % 5) * 12;
+        const al2 = (0.07 + (i % 3) * 0.03) * q.fade * (wy > Y(q.fy || Wd.FLOOR) - 80 ? 1.4 : 1);
         m.fillStyle = `rgba(120,138,128,${al2})`;
         m.fillRect(Math.round(wx - ww / 2), Math.round(wy) - 2, Math.round(ww), 5);
         m.fillRect(Math.round(wx - ww / 2 + 6), Math.round(wy) - 5, Math.round(ww - 12), 3);
@@ -569,14 +656,14 @@
     g.drawImage(mistCv, 0, 0);
     // the lantern's warm glow inside the mist
     const p = G.player;
-    if (patchAt(p.x)) {
+    if (patchAt(p.x, p.y - 10)) {
       const sx = X(p.x), sy = Y(p.y - p.h * 0.55), sr = radius() / 2;
       const gr = g.createRadialGradient(sx, sy, 2, sx, sy, sr);
       gr.addColorStop(0, `rgba(255,200,120,${0.10 + 0.12 * E.light / LIGHT.max})`); gr.addColorStop(1, "rgba(255,200,120,0)");
       g.globalCompositeOperation = "lighter"; g.fillStyle = gr; g.fillRect(sx - sr, sy - sr, sr * 2, sr * 2); g.globalCompositeOperation = "source-over";
     }
     // traps the knight has seen stay marked through the mist
-    for (const tr of E.traps) if (tr.seen && patchAt(tr.x)) {
+    for (const tr of E.traps) if (tr.seen && patchAt(tr.x, tr.y - 5)) {
       const sx = Math.round(X(tr.x)), sy = Math.round(Y(tr.y)) - 2, c = tr.kind === "spikes" ? "#c84040" : tr.kind === "snare" ? "#b08040" : "#a060e0";
       if (sx < -10 || sx > lw + 10) continue;
       g.fillStyle = c; g.fillRect(sx - 4, sy, 9, 1); g.fillRect(sx, sy - 4, 1, 3);
@@ -587,7 +674,7 @@
   // HUD rows under the kit box (full-res canvas, view units)
   E.hud = function (ctx, x, y, bar) {
     if (!E.on) return 0;
-    const p = G.player, inM = patchAt(p.x);
+    const p = G.player, inM = patchAt(p.x, p.y - 10);
     ctx.font = '600 10px "Inter", system-ui, sans-serif'; ctx.textAlign = "left";
     ctx.fillStyle = E.light <= 0 && inM ? `rgba(255,120,120,${0.6 + 0.4 * Math.sin(G.t * 8)})` : "#e6c88a";
     ctx.fillText("Lantern", x, y + 8);
