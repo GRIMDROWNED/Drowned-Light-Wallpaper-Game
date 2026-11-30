@@ -111,11 +111,14 @@
     }
 
     // jumping: no cooldown. Coyote time, buffered presses, a double jump, and a jump cancels a dash or the
-    // rest of a swing. Drop through a platform only with the stick held hard down.
+    // rest of a swing. Down + jump on a platform drops through it. Down must be firm and point more down than
+    // sideways, so a stick tipped slightly down while running still jumps, but Down held with Left/Right (keys,
+    // D-pad, a diagonal stick) drops: it used to need the stick almost straight down and still, so running
+    // knights and touch players never dropped (Robert 2026-11-30).
     p.coyote = p.onGround ? P.coyote : Math.max(0, p.coyote - dt);
     p.buffer = I.p.jump ? P.buffer : Math.max(0, p.buffer - dt);
     if (p.buffer > 0 && !locked && !p.plunge) {
-      const drop = I.y > 0.8 && Math.abs(I.x) < 0.5 && p.onPlat;
+      const drop = p.onPlat && I.y > 0.6 && I.y >= Math.abs(I.x) * 0.75;
       const jumped = drop || p.coyote > 0 || p.airJumps > 0;
       if (jumped && p.dashT > 0) { p.dashT = 0; p.vx *= 0.75; } // dash-jump keeps most of the dash's speed
       if (jumped && p.atk && !p.atk.ranged) p.atk = null;
