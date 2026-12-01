@@ -151,7 +151,7 @@
     if (stairDown != null) stair(stairDown, -1);
 
     // the blocked main floor of a fork: a wall of rubble too high to jump (go over it or under it)
-    if (c.blocked) { solids.push({ x: X(520), y: 560, w: 160, h: MAIN - 560, kind: "stone" }); keep(440, 760); }
+    if (c.blocked) { solids.push({ x: X(500), y: 560, w: 240, h: MAIN - 560, kind: "stone", rubble: 1 + (c.i & 1) }); keep(440, 760); } // (Robert's rubble piles)
 
     // the upper room, cut to fit between its stairs
     const upSpots = [], upFloor = [];
@@ -186,6 +186,13 @@
       if (c.nook === "cellar") { lay.spots.push({ kind: "secret", x: X(820), y: LOW }); lay.spots.push({ kind: "cellar", x: X(440), y: LOW }); }
       if (P.roots) lay.spots.push({ kind: "roots", x: X(500), y: CEIL });
       lay.cells.push({ x0: X(caveLo), x1: X(caveHi), t: 2, nook: c.nook === "cellar" });
+      // cave props (Robert's art, src/world.js): stalactites and roots from the roof, fungus, bones and stalagmites on the
+      // floor. Their own seed from the column's x, so they don't change the layout's dice.
+      let h = (x0 * 2654435761) >>> 0; const d = () => ((h = (h * 1664525 + 1013904223) >>> 0) / 4294967296);
+      const free = (lx, pad) => lx > caveLo + pad && lx < caveHi - pad && !holes.some((o) => lx > o - pad && lx < o + SHAFT + pad)
+        && !(c.span && Math.abs(X(lx) - c.span.well) < 170);
+      for (let lx = caveLo + 60 + d() * 120; lx < caveHi; lx += 110 + d() * 200) if (free(lx, 40)) lay.deco.push({ x: X(lx), y: CEIL, hang: true, k: d() * 3 | 0 });
+      for (let lx = caveLo + 100 + d() * 160; lx < caveHi; lx += 180 + d() * 260) if (free(lx, 60)) lay.deco.push({ x: X(lx), y: LOW, hang: false, k: d() * 5 | 0 });
     }
     lay.cells.push({ x0, x1: x0 + RW, t: 1 });
 
