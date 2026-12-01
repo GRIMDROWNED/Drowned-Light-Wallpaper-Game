@@ -585,7 +585,8 @@ function reeds(){
         g.fillStyle = "#0a0807"; g.fillRect(x, y, w, 1); g.fillRect(x, y, 1, h); g.fillRect(x + w - 1, y, 1, h);
         g.fillStyle = (GROUND[pal] || GROUND.shallows).g[2]; for (let i = 1; i < w - 1; i += 2) g.fillRect(x + i, y + 1, 1, 1 + ((i * 7) % 3 === 0 ? 1 : 0));
       } else if (!s.under) { // grass on top, clipped to this piece of ground
-        g.save(); g.beginPath(); g.rect(x, y - 8, w, Math.min(h, 64) + 8); g.clip();
+        // (with the map's painted earth, only the grass lip of the code strip: its dirt bands clashed with the art)
+        g.save(); g.beginPath(); g.rect(x, y - 8, w, cv ? 14 : Math.min(h, 64) + 8); g.clip();
         tiled(g, L.ground, cam.x / 2, y - 8, lw); g.restore();
       }
       if (cv && s.y + s.h <= BOTTOM - 1 && s.kind === "earth" && Y(s.y + s.h) > -60) { // Robert's cave roof hangs under it
