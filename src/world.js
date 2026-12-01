@@ -572,6 +572,19 @@ function reeds(){
     if (flip) { g.save(); g.translate(dx + r[2], dy); g.scale(-1, 1); g.drawImage(cv.atlas, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]); g.restore(); }
     else g.drawImage(cv.atlas, r[0], r[1], r[2], r[3], dx, dy, r[2], r[3]);
   }
+  // the stretches of a ground piece's top (or underside) edge that meet open air, not another piece of ground
+  // (stacked earth pieces drew a cave roof and a grass lip at their seam)
+  function openEdge(s, y, below) {
+    let out = [[s.x, s.x + s.w]];
+    for (const t of solids) {
+      if (t === s || t.kind !== "earth" && t.kind !== "rock" && t.kind !== "floor" && t.kind !== "stone") continue;
+      if (below ? Math.abs(t.y - y) > 12 : Math.abs(t.y + t.h - y) > 12) continue;
+      const a = t.x, b = t.x + t.w, next = [];
+      for (const [p, q] of out) { if (b <= p || a >= q) next.push([p, q]); else { if (a > p) next.push([p, a]); if (b < q) next.push([b, q]); } }
+      out = next; if (!out.length) break;
+    }
+    return out;
+  }
   function drawLayers(g, cam, lw, lh, X, Y, vis) {
     const pal = T.ground, cv = caveArt(), rk = cv ? { earth: cv.earth, back: cv.wall } : L.rocks[pal] || (L.rocks[pal] = { earth: rock(pal), back: rock(pal, true) });
     const by0 = Math.max(0, Y(FLOOR + 30)), by1 = Math.min(lh, Y(BOTTOM) + 4);
@@ -586,17 +599,24 @@ function reeds(){
         g.fillStyle = (GROUND[pal] || GROUND.shallows).g[2]; for (let i = 1; i < w - 1; i += 2) g.fillRect(x + i, y + 1, 1, 1 + ((i * 7) % 3 === 0 ? 1 : 0));
       } else if (!s.under) { // grass on top, clipped to this piece of ground
         // (with the map's painted earth, only the grass lip of the code strip: its dirt bands clashed with the art)
-        g.save(); g.beginPath(); g.rect(x, y - 8, w, cv ? 14 : Math.min(h, 64) + 8); g.clip();
-        tiled(g, L.ground, cam.x / 2, y - 8, lw); g.restore();
+        for (const [p, q] of openEdge(s, s.y, false)) {
+          const gx = X(p), gw = X(q) - gx; if (gw <= 0) continue;
+          g.save(); g.beginPath(); g.rect(gx, y - 8, gw, cv ? 14 : Math.min(h, 64) + 8); g.clip();
+          tiled(g, L.ground, cam.x / 2, y - 8, lw); g.restore();
+        }
       }
-      if (cv && s.y + s.h <= BOTTOM - 1 && s.kind === "earth" && Y(s.y + s.h) > -60) { // Robert's cave roof hangs under it
+      if (s.y + s.h <= BOTTOM - 1 && s.kind === "earth" && Y(s.y + s.h) > (cv ? -60 : 0)) {
         const yb = Y(s.y + s.h);
-        g.save(); g.beginPath(); g.rect(x, yb - 12, w, cv.roof.height); g.clip();
-        tiled(g, cv.roof, cam.x / 2, yb - 12, lw); g.restore();
-      } else if (s.y + s.h <= BOTTOM - 1 && s.kind === "earth" && Y(s.y + s.h) > 0) { // the roof of a cave: roots and drips hang from it
-        const yb = Y(s.y + s.h);
-        g.fillStyle = "#0a0807"; g.fillRect(x, yb - 1, w, 2);
-        for (let i = 0; i < w; i += 3) { const wx = Math.round(cam.x / 2) + x + i, n = (wx * 37) % 11; if (n < 4) { g.fillStyle = n ? "#1d1712" : "#2c3a22"; g.fillRect(x + i, yb, 1, 2 + n * 2); } }
+        for (const [p, q] of openEdge(s, s.y + s.h, true)) {
+          const rx = X(p), rw = X(q) - rx; if (rw <= 0) continue;
+          if (cv) { // Robert's cave roof hangs under it
+            g.save(); g.beginPath(); g.rect(rx, yb - 12, rw, cv.roof.height); g.clip();
+            tiled(g, cv.roof, cam.x / 2, yb - 12, lw); g.restore();
+          } else { // the roof of a cave: roots and drips hang from it
+            g.fillStyle = "#0a0807"; g.fillRect(rx, yb - 1, rw, 2);
+            for (let i = 0; i < rw; i += 3) { const wx = Math.round(cam.x / 2) + rx + i, n = (wx * 37) % 11; if (n < 4) { g.fillStyle = n ? "#1d1712" : "#2c3a22"; g.fillRect(rx + i, yb, 1, 2 + n * 2); } }
+          }
+        }
       }
     }
     if (cv) { // the cave props: hanging from the roof, standing on whatever floor is under them
