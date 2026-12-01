@@ -112,7 +112,7 @@
   function raiseKeepers(w) {
     const k = w.guard; k.up = true; k.free = false;
     k.foes = k.kinds.map((type, i) => {
-      const side = i % 2 ? 1 : -1, x = w.x + side * (GUARD.spread[0] + Math.floor(i / 2) * GUARD.spread[1]);
+      const side = i % 2 ? 1 : -1, x0 = w.x + side * (GUARD.spread[0] + Math.floor(i / 2) * GUARD.spread[1]), x = w.lo != null ? Math.max(w.lo, Math.min(w.hi, x0)) : x0;
       const e = DS.spawnFoe(type, x, floorAt(x, Wd.layered ? w.y - 60 : undefined));
       e.hp = e.max = Math.round(e.d.hp * (1 + GUARD.hp * G.level)); e.post = w.x; e.dir = -side;
       return e;
@@ -203,8 +203,12 @@
     const secret = spots("secret"), cellar = spots("cellar"), perch = spots("perch"), upper = spots("upper"), ledge = spots("ledge");
     const take = (...lists) => { for (const l of lists) if (l.length) return l.shift(); return null; };
     const item = (kind, x, y, extra) => {
-      for (let k = 0; k < 8 && E.items.some((o) => Math.abs(o.x - x) < 60 && Math.abs(o.y - y) < 40); k++) x += 70;
-      if (!Wd.groundAt(x, y)) y = floorAt(x, y - 40);
+      // along a little until it is on ground (not in a stone, over a shaft or in a warren's rock) and clear of another
+      for (let k = 0; k < 12; k++) {
+        if (!Wd.groundAt(x, y)) { const fy = floorAt(x, y - 40); if (fy - y < 150) y = fy; }
+        if (!Wd.solidAt(x, y - 5) && Wd.groundAt(x, y) && !E.items.some((o) => Math.abs(o.x - x) < 60 && Math.abs(o.y - y) < 40)) break;
+        x += 70;
+      }
       E.items.push(Object.assign({ kind, x, y, t: r() * 6 }, extra));
     };
     const trap = (x, y, kinds, seen) => {
@@ -212,7 +216,7 @@
       const kind = kinds[r() * kinds.length | 0];
       E.traps.push({ kind, x, y, w: kind === "spikes" ? 70 : 60, cd: 0, seen, t: 0 });
     };
-    const caves = lay.caves.filter((c) => c.a > lo - 600 && c.b < hi + 300).map((c) => Object.assign({ y0: Wd.FLOOR + 130, y1: Wd.BOTTOM + 10, fy: Wd.BOTTOM }, c));
+    const caves = lay.caves.filter((c) => c.a > lo - 600 && c.b < hi + 300).map((c) => Object.assign({ y0: Wd.FLOOR + 130, y1: Wd.BOTTOM + 10, fy: c.wy || Wd.BOTTOM }, c));
     // as many patches as a flat level had (2 on level 1, up to 4): when the caves are fewer, mist also lies on stretches
     // of the main floor with no cave under them (between the rooftops and the ground)
     const want = Math.min(4, 2 + Math.floor(n / 3));
@@ -225,17 +229,20 @@
     caves.forEach((c, qi) => { // each cave fills with mist; its well in the middle, guarded
       const q = { a: c.a, b: c.b, y0: c.y0, y1: c.y1, fy: c.fy, fade: 1, cleared: false };
       E.patches.push(q);
-      const wy = floorAt(c.well, q.y0);
-      E.wells.push({ x: c.well, y: wy, patch: q, charge: 0, lit: false, guard: keepers(n, qi, r) });
-      item("oil", c.a + 300, floorAt(c.a + 300, q.y0));
+      const wy = c.wy || floorAt(c.well, q.y0);
+      // a warren's (src/rooms.js) pickups and traps go on spots along its path: floorAt from the top would find buried rock
+      const pt = (f) => c.pts[Math.min(c.pts.length - 1, Math.round(f * (c.pts.length - 1)))];
+      E.wells.push({ x: c.well, y: wy, lo: c.wlo, hi: c.whi, patch: q, charge: 0, lit: false, guard: keepers(n, qi, r) });
+      if (c.pts) { const o = pt(0.12); item("oil", o.x, o.y); } else item("oil", c.a + 300, floorAt(c.a + 300, q.y0));
       if (qi % 2 === 0) item("flare", c.a - 160, floorAt(c.a - 160, Wd.FLOOR - 40));
       const traps = 2 + (n >= 3 ? 1 : 0) + (n >= 7 ? 1 : 0);
       for (let k = 0; k < traps * 4 && E.traps.filter((t) => t.x > q.a && t.x < q.b).length < traps; k++) {
-        const x = q.a + 320 + r() * (q.b - q.a - 640);
-        if (Math.abs(x - c.well) > 150) trap(x, floorAt(x, q.y0), n < 2 ? ["spikes", "snare"] : ["spikes", "snare", "rune"], false);
+        const o = c.pts ? pt(0.15 + r() * 0.75) : null, x = o ? o.x : q.a + 320 + r() * (q.b - q.a - 640);
+        if (Math.abs(x - c.well) > 150 || o && Math.abs(o.y - wy) > 100) trap(x, o ? o.y : floorAt(x, q.y0), n < 2 ? ["spikes", "snare"] : ["spikes", "snare", "rune"], false);
       }
       const deep = c.b - 330;
-      item(qi === 0 && !cellar.length ? "relic" : qi === 1 ? "ember" : "oil", deep, floorAt(deep, q.y0));
+      const dp = c.pts ? pt(0.85) : { x: deep, y: floorAt(deep, q.y0) };
+      item(qi === 0 && !cellar.length ? "relic" : qi === 1 ? "ember" : "oil", dp.x, dp.y);
     });
     // a few visible traps out on the main floor (to learn them), from level 2 on
     if (n >= 1) for (let x = lo; x < hi; x += 1100 + r() * 700) trap(x, Wd.FLOOR, ["spikes", "snare"], true);
@@ -250,7 +257,7 @@
     for (let i = 0; i < 3; i++) {
       if (pages.includes(n + ":" + i)) continue;
       const c = caves[i % Math.max(1, caves.length)];
-      const s = i === 0 && c ? { x: c.a + (c.b - c.a) * 0.8, y: floorAt(c.a + (c.b - c.a) * 0.8, Wd.FLOOR + 130) } : take(secret, perch, upper, ledge) || { x: lo + i * 600, y: Wd.FLOOR };
+      const s = i === 0 && c ? (c.pts ? c.pts[Math.round(c.pts.length * 0.7)] : { x: c.a + (c.b - c.a) * 0.8, y: floorAt(c.a + (c.b - c.a) * 0.8, c.y0 + 30) }) : take(secret, perch, upper, ledge) || { x: lo + i * 600, y: Wd.FLOOR };
       item("page", s.x, s.y, { key: n + ":" + i });
     }
     // embers, oil and flares up on the rooftops and the cave ledges
@@ -270,11 +277,12 @@
       for (const c of Wd.lay.caves) {
         if (c.mist || c.b > toX) continue;
         c.mist = true;
-        const q = { a: c.a, b: c.b, y0: Wd.FLOOR + 130, y1: Wd.BOTTOM + 10, fy: Wd.BOTTOM, fade: 1, cleared: false };
+        const q = { a: c.a, b: c.b, y0: Wd.FLOOR + 130, y1: Wd.BOTTOM + 10, fy: c.wy || Wd.BOTTOM, fade: 1, cleared: false };
         E.patches.push(q);
-        E.wells.push({ x: c.well, y: floorAt(c.well, q.y0), patch: q, charge: 0, lit: false });
-        for (let k = 0; k < 3; k++) { const x = c.a + 320 + r() * (c.b - c.a - 640), y = floorAt(x, q.y0); if (Math.abs(x - c.well) > 150 && clearFloor(x, y) && !E.traps.some((t) => Math.abs(t.x - x) < 140)) { const kind = ["spikes", "snare", "rune"][r() * 3 | 0]; E.traps.push({ kind, x, y, w: kind === "spikes" ? 70 : 60, cd: 0, seen: false, t: 0 }); } }
-        E.items.push({ kind: r() < 0.5 ? "oil" : "ember", x: c.b - 330, y: floorAt(c.b - 330, q.y0), t: r() * 6 });
+        E.wells.push({ x: c.well, y: c.wy || floorAt(c.well, q.y0), patch: q, charge: 0, lit: false });
+        for (let k = 0; k < 3; k++) { const o = c.pts && c.pts[r() * c.pts.length | 0], x = o ? o.x : c.a + 320 + r() * (c.b - c.a - 640), y = o ? o.y : floorAt(x, q.y0); if (Math.abs(x - c.well) > 150 && clearFloor(x, y) && !E.traps.some((t) => Math.abs(t.x - x) < 140)) { const kind = ["spikes", "snare", "rune"][r() * 3 | 0]; E.traps.push({ kind, x, y, w: kind === "spikes" ? 70 : 60, cd: 0, seen: false, t: 0 }); } }
+        const o = c.pts ? c.pts[Math.round(c.pts.length * 0.85)] : { x: c.b - 330, y: floorAt(c.b - 330, q.y0) };
+        E.items.push({ kind: r() < 0.5 ? "oil" : "ember", x: o.x, y: o.y, t: r() * 6 });
       }
       for (const s of Wd.lay.spots) if (!s.lit && s.x < toX && (s.kind === "perch" || s.kind === "upper" || s.kind === "ledge" || s.kind === "secret")) {
         s.lit = true; if (r() < 0.5) E.items.push({ kind: ["oil", "ember", "flare"][r() * 3 | 0], x: s.x, y: s.y, t: r() * 6 });
@@ -438,7 +446,7 @@
       if (w.charge >= 1) {
         w.lit = true; w.patch.cleared = true;
         E.light = Math.min(LIGHT.max, E.light + LIGHT.wellOil);
-        if (w.x - 60 > G.checkpoint) { G.checkpoint = w.x - 60; G.checkY = w.y; }
+        if (w.x - 60 > G.checkpoint || w.y > Wd.FLOOR + 50) { G.checkpoint = w.x - 60; G.checkY = w.y; } // (a warren's well, wherever it lies)
         if (!E.scenic) G.banner = { txt: "Mist Well lit", t: 0 };
         if (!E.scenic) note("The mist burns away for good. You will wake here if you fall.");
         fx().ring(w.x, w.y - 30, "rgba(255,210,120,0.9)"); fx().shake(4);

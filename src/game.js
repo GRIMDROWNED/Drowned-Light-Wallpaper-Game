@@ -141,7 +141,7 @@
       if (p.plunge) DS.Kits.plungeLand(p);
     }
     p.x = clamp(p.x, 40 + p.w / 2, Wd.W - 40 - p.w / 2);
-    if (p.y > Wd.H + 200) { p.y = (G.scroll && G.checkY || Wd.FLOOR) - 300; p.x = G.scroll ? G.checkpoint : Wd.W / 2; p.vy = 0; }
+    if (p.y > Wd.H + 200) { p.y = (G.scroll && G.checkY || Wd.FLOOR) - 200; p.x = G.scroll ? G.checkpoint : Wd.W / 2; p.vy = 0; }
 
     // attack / ability
     DS.Kits.update(p, dt);
@@ -514,7 +514,7 @@
   function loadLevel(n) {
     G.level = n; G.tok++; DS.Loot.clear();
     if (!G.auto && !G.wall) DS.Maps.reached(n); // opens maps on the map select
-    G.checkpoint = 300; G.checkY = Wd.FLOOR; G.clearT = 0; G.seen = new Set(); G.stuck = null; G.famReward = 0; G.kitReward = null;
+    G.checkpoint = 300; G.checkY = Wd.FLOOR; G.clearT = 0; G.seen = new Set(); G.stuck = null; G.detour = null; G.famReward = 0; G.kitReward = null;
     G.lv = { t: 0, kills: 0, deaths: 0, best: 0, gold: DS.Loot.have("gold"), bag: {} }; // for the level-cleared screen
     G.foes = G.foes.filter((f) => f.d.dummy); G.shots = []; G.zones = [];
     if (G.auto) { Wd.begin(n, 1000 + n * 7919); G.enc = Wd.extend(3600); G.bossX = 0; G.endless = true; }
@@ -551,12 +551,13 @@
     }
     // (a layered level's ambush waits on its own floor: src/rooms.js; it springs when the knight comes along that floor)
     const tier = Wd.tierOf(p.y - 10);
-    if (Wd.layered) for (const c of Wd.lay.cells) if (!c.seen && c.x0 < p.x + 520 && c.x1 > p.x - 520 && Math.abs(DS.Rooms.floorY[c.t] - p.y) < 380) c.seen = true; // the map fills in
+    if (Wd.layered) for (const c of Wd.lay.cells) if (!c.seen && c.x0 < p.x + 520 && c.x1 > p.x - 520 && Math.abs((c.fy || DS.Rooms.floorY[c.t]) - p.y) < (c.fy ? 300 : 380)) c.seen = true; // the map fills in
     for (const e of G.enc) {
-      if (e.on || p.x < e.x - 150) continue;
-      if (e.tier != null && !e.boss && e.tier !== tier) continue;
+      if (e.on) continue;
+      if (e.near) { if (Math.abs(p.y - e.fy) > 150 || Math.abs(p.x - e.x) > 650) continue; } // (a warren's: near, on its row)
+      else if (p.x < e.x - 150 || e.tier != null && !e.boss && e.tier !== tier) continue;
       e.on = true;
-      if (e.cp) { if (e.cp.x > G.checkpoint) { G.checkpoint = e.cp.x; G.checkY = e.cp.y; } }
+      if (e.cp) { if (e.cp.any || e.cp.x > G.checkpoint) { G.checkpoint = e.cp.x; G.checkY = e.cp.y; } }
       else G.checkpoint = Math.max(G.checkpoint, e.x - 250);
       e.foes.forEach((type, i) => setTimeout(() => {
         if (G.tok !== tok || !(G.mode === "play" || G.mode === "menu")) return;
@@ -601,9 +602,14 @@
     const p = G.player, k = p.k, a = { x: 0, y: 0, jump: false, attack: false, dash: false, ability: false };
     if (p.dead) return press(a);
     let tgt = null, bd = 1e9;
+    // in a warren, only foes it can get at: in its own stretch of tunnel or a step or two along (not behind a wall)
+    const sp = Wd.layered && warrenAt(p), kp = sp ? sp.cellAt(p.x, p.y) : -1, reach2 = new Set();
+    if (kp >= 0) { reach2.add(kp); for (const m of sp.near(kp)) { reach2.add(m); for (const n of sp.near(m)) reach2.add(n); } }
     for (const e of G.foes) {
       if (e.dead || e.d.dummy || e.spawnT > 0) continue;
       if (Wd.layered && Math.abs(e.y - p.y) > 260 && !e.d.boss) continue; // a foe on another floor: carry on along the route
+      if (kp >= 0 && !e.d.boss && !reach2.has(sp.cellAt(e.x, e.y))) continue;
+      if (G.detour && (e.x - G.detour.wall) * G.detour.dir > 0 && !e.d.boss && Wd.tierOf(p.y - 10) < 2) continue; // behind the wall it is going round
       const d = Math.abs(e.x - p.x) + Math.max(0, Math.abs(e.y - p.y) - 60) * 2;
       if (d < bd) { bd = d; tgt = e; }
     }
@@ -644,6 +650,18 @@
       if (Wd.layered && dy < -60 && p.onPlat && adx < 220) { a.y = 1; a.jump = true; } // a foe below: drop through the planks to it
       if (tgt.state === "windup" && adx < 140 && p.dashCd <= 0 && Math.random() < 0.08) { a.dash = true; move = -s; }
     }
+    // a wall too tall to jump (a fork's rubble, a ruin): go round it, up a stair or down a shaft before it, rather than
+    // stand at it (Robert 2026-12-01: the knight kept getting stuck on pillars too tall to jump)
+    if (Wd.layered && move && !G.detour && Wd.tierOf(p.y - 10) === 1) {
+      const s = Math.sign(move), ax = p.x + s * (p.w / 2 + 16);
+      const wall = Wd.solids.find((o) => ax > o.x && ax < o.x + o.w && o.y < p.y - 200 && o.y + o.h > p.y - 20 && o.kind !== "wall");
+      if (wall) {
+        const face = s > 0 ? wall.x : wall.x + wall.w, before = (c) => (face - (s > 0 ? c.x1 : c.x0)) * s > 0 && Math.abs(face - c.x0) < 2400;
+        const stair = Wd.lay.conns.find((c) => c.kind === "stair" && before(c)), down = Wd.lay.conns.find((c) => c.kind === "shaft" && c.w && c.y0 === Wd.FLOOR && before(c));
+        G.detour = { x: s > 0 ? wall.x + wall.w + 60 : wall.x - 60, wall: face, dir: s, want: stair ? 0 : down ? 2 : 1, cx: down && down.cx, t: G.t };
+        if (!stair && !down) G.stuck = { prog: p.x, t: G.t - 20, force: true }; // no way round: step past it
+      }
+    }
     // hop stones in the way, and the far side of a gap
     const ahead = p.x + Math.sign(move || p.dir) * (p.w / 2 + 14);
     if (move && (p.hitWall || Wd.solidAt(ahead, p.y - 8)) && (p.onGround || p.vy > 0)) a.jump = true;
@@ -654,16 +672,26 @@
     if (Wd.layered) unstick(p, fight);
   }
   // ---- finding the way through a layered level (src/rooms.js): World.lay.route says which floor to be on at each x;
-  // stairs lead up to the rooftops, shafts down to the caves (and back up their ledges). Returns how to move along x;
-  // sets w.jump / w.y (Down) for the jumps and drops on the way.
+  // stairs lead up to the rooftops, a warren's entrance shaft down into its tunnels. Inside a warren the knight follows
+  // its tunnels to the exit (each cell knows its steps to the exit). Returns how to move along x; sets w.jump / w.y
+  // (Down) for the jumps and drops on the way.
+  const warrenAt = (p) => p.y > Wd.FLOOR + 20 && Wd.lay.caves.find((c) => c.cells && p.x >= c.a && p.x < c.b);
   function nav(p, w, fight) {
-    const L = Wd.lay, t = Wd.tierOf(p.y - 10);
-    const seg = L.route.find((s) => p.x >= s.x0 && p.x < s.x1), want = seg ? seg.t : 1;
-    if (want === t || fight) return 1;
+    const L = Wd.lay, t = Wd.tierOf(p.y - 10), RM = DS.Rooms;
+    const sp = warrenAt(p);
+    if (sp) { sp.been = true; return fight ? 1 : burrow(p, w, sp); }
+    const det = G.detour;
+    if (det && (G.t - det.t > 25 || (p.x - det.x) * det.dir > 0)) G.detour = null;
+    const seg = L.route.find((s) => p.x >= s.x0 && p.x < s.x1);
+    let want = seg ? seg.t : 1;
+    if (seg && seg.w && seg.w.been) want = 1; // (been through that warren already)
+    if (G.detour) want = G.detour.want;
+    else if (fight) return 1;
+    if (want === t) return G.detour ? G.detour.dir : 1;
     const near = (kind) => { // the stair or shaft of that kind closest along x (not far behind)
       let best = null, bd = 1e9;
       for (const c of L.conns) {
-        if (c.kind !== kind || c.x1 < p.x - 700) continue;
+        if (c.kind !== kind || c.x1 < p.x - 1500 || c.y0 != null && c.y0 !== Wd.FLOOR) continue;
         const d = p.x < c.x0 ? c.x0 - p.x : p.x > c.x1 ? p.x - c.x1 : 0;
         if (d < bd) { bd = d; best = c; }
       }
@@ -671,40 +699,71 @@
     };
     if (want > t) { // down
       if (t === 0) { if (p.onPlat) { w.y = 1; w.jump = true; } return 1; } // off the planks, down to the floor
-      const sh = near("shaft");
+      const sh = G.detour ? G.detour.cx && { cx: G.detour.cx } : seg && seg.w ? { cx: seg.w.inX + RM.SHAFT / 2 } : near("shaft");
       if (!sh) return 1;
       const d = sh.cx - p.x;
       if (Math.abs(d) < 10) { if (p.onPlat) { w.y = 1; w.jump = true; } return 0; } // through the trapdoor, straight down the middle
       return Math.sign(d) * (Math.abs(d) < 50 ? 0.4 : 1);
     }
-    // up: out of the caves by a shaft's ledges, onto the rooftops by a stair
-    const c = near(t === 2 ? "shaft" : "stair");
-    if (!c) return 1;
-    if (p.x < c.x0 - 30 || p.x > c.x1 + 30) return Math.sign((c.kind === "shaft" ? c.cx : c.x0 + 20) - p.x);
+    const c = near("stair"); // up: onto the rooftops by a stair
+    return c ? climb(p, w, c) : 1;
+  }
+  // up a stair or a shaft's ledges: the next plank above that a jump reaches
+  function climb(p, w, c) {
+    if (p.x < c.x0 - 30 || p.x > c.x1 + 30) return Math.sign((c.kind === "stair" ? c.x0 + 20 : (c.x0 + c.x1) / 2) - p.x);
     let best = null;
-    for (const pl of Wd.plats) { // the next step up: the lowest plank above that a jump reaches, nearest along x
+    for (const pl of Wd.plats) {
       if (pl.y > p.y - 40 || pl.y < p.y - 118 || pl.x > c.x1 + 30 || pl.x + pl.w < c.x0 - 30) continue;
       const d = p.x < pl.x ? pl.x - p.x : p.x > pl.x + pl.w ? p.x - pl.x - pl.w : 0;
       if (!best || pl.y > best.y + 5 || Math.abs(pl.y - best.y) <= 5 && d < best.d) best = { y: pl.y, x: pl.x, w: pl.w, d };
     }
-    if (!best) return 1;
+    if (!best) return 0;
     const tx = clamp(p.x, best.x + 18, best.x + best.w - 18), mv = Math.abs(tx - p.x) < 6 ? 0 : Math.sign(tx - p.x);
     if (p.onGround && (best.d < 70 || mv && !Wd.groundAt(p.x + mv * 20, p.y))) w.jump = true;
     else if (!p.onGround && p.airJumps > 0 && p.vy > -60 && p.y - 20 > best.y) w.jump = true; // short: double jump
     w.hold = true;
     return mv;
   }
-  // The knight on its own, stuck for 8 s with nothing to fight (a wall it can't get round, a ledge it keeps missing):
-  // it steps on to the start of the next stretch of its route in a puff of mist, so the wallpaper never stalls.
+  // through a warren's tunnels: along to the next cell, down its trapdoor, or up its ledges; out by the exit shaft
+  function burrow(p, w, sp) {
+    const RM = DS.Rooms, k = sp.cellAt(p.x, p.y);
+    if (k < 0) return 0;
+    const col = k % sp.W, hx = sp.x0 + col * RM.CW + 90, cx = hx + RM.SHAFT / 2, dk = sp.dist.get(k);
+    if (dk == null) return 0;
+    if (dk === 0) return climb(p, w, { x0: sp.outX, x1: sp.outX + RM.SHAFT });
+    const n = sp.near(k).find((m) => sp.dist.get(m) === dk - 1);
+    if (n == null) return 0;
+    if (n === k + 1 || n === k - 1) return n > k ? 1 : -1; // along the tunnel
+    if (n > k) { // down: through the trapdoor in the middle of the shaft
+      const d = cx - p.x;
+      if (Math.abs(d) < 10) { if (p.onPlat) { w.y = 1; w.jump = true; } return 0; }
+      return Math.sign(d) * (Math.abs(d) < 50 ? 0.4 : 1);
+    }
+    return climb(p, w, { x0: hx, x1: hx + RM.SHAFT }); // up the ledges
+  }
+  // The knight on its own, stuck for 8 s (a wall it can't get round, a ledge it keeps missing; 15 s while fighting):
+  // it steps on to its next stretch in a puff of mist, so the wallpaper never stalls. Progress is along x, or in a
+  // warren steps nearer its exit.
   function unstick(p, fight) {
-    if (!G.stuck || p.x > G.stuck.x + 80 || fight || p.dead) { G.stuck = { x: p.x, t: G.t }; return; }
-    if (G.t - G.stuck.t < 8) return;
-    const seg = Wd.lay.route.find((s) => s.x0 > p.x + 60);
-    if (!seg) return;
+    const sp = warrenAt(p), k = sp ? sp.cellAt(p.x, p.y) : -1;
+    const prog = sp ? -(k < 0 ? 999 : sp.dist.get(k) || 0) * 1000 : p.x;
+    const moved = G.stuck && (G.detour && !sp ? Math.abs(p.x - G.stuck.x) > 80 || Math.abs(p.y - G.stuck.y) > 80 : prog > G.stuck.prog + 80); // (going round a wall: any way counts)
+    if (!G.stuck || !G.stuck.force && (moved || p.dead || !!sp !== !!G.stuck.sp)) { G.stuck = { prog, x: p.x, y: p.y, t: G.t, sp }; return; }
+    if (G.t - G.stuck.t < (fight ? 15 : 8)) return;
     puff(p.x, p.y, 10, "rgba(160,180,180,0.6)");
-    p.x = seg.x0 + 60; p.y = Wd.surfaceBelow(p.x, DS.Rooms.floorY[seg.t] - 160); p.vx = p.vy = 0;
+    if (sp) { // the next cell on the way out (or out of a shaft into the nearest cell of the path)
+      let to = k >= 0 ? sp.near(k).find((m) => sp.dist.get(m) === sp.dist.get(k) - 1) : null;
+      if (to == null) { let bd = 1e9; sp.pts.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; to = sp.path[i]; } }); }
+      const at = k >= 0 && sp.dist.get(k) === 0 ? { x: sp.outX + 255, y: Wd.FLOOR } : sp.at(to, 0);
+      p.x = at.x; p.y = at.y;
+    } else {
+      const past = Math.max(p.x, G.detour ? G.detour.x : 0) + 60, seg = Wd.lay.route.find((s) => s.x0 > past) || { x0: past, t: 1 };
+      p.x = Math.max(seg.x0, past) + 60; p.y = Wd.surfaceBelow(p.x, DS.Rooms.floorY[seg.t === 0 ? 0 : 1] - 160);
+      G.detour = null;
+    }
+    p.vx = p.vy = 0;
     puff(p.x, p.y, 10, "rgba(160,180,180,0.6)");
-    G.stuck = { x: p.x, t: G.t };
+    G.stuck = null;
   }
   function press(a) {
     I.x = a.x; I.y = a.y;
