@@ -4,12 +4,12 @@
 (function (DS) {
   // The world is either the old arena or a scrolling level (Robert 2026-11-18: "make it a scroller").
   // solids/plats are filled in place by arena() / level(); W is the current world width.
-  const FLOOR = 860, RM = DS.Rooms;
+  const FLOOR = 860, RM = DS.Rooms, CEIL_Y = RM.CEIL;
   let H = 1000, BOTTOM = FLOOR; // a layered level (src/rooms.js) goes down to its caves' floor
   const solids = [], plats = [], spawns = [];
   const W0 = 2400;
   // a layered level's route, stairs and shafts, rooms (for the map) and spots for the mist and pickups (src/rooms.js)
-  const lay = { route: [], conns: [], cells: [], spots: [], caves: [] };
+  const lay = { route: [], conns: [], cells: [], spots: [], caves: [], deco: [] };
   let tail = null; // a layered level's ground past the last column built (the flat floor is one long solid)
   function frame(w, layered) { // floor and the two end walls
     solids.length = 0; plats.length = 0; spawns.length = 0;
@@ -115,7 +115,7 @@
     for (let i = solids.length - 1; i >= 3; i--) if (solids[i].x + solids[i].w < beforeX) { L && L.cache.delete(solids[i]); solids.splice(i, 1); }
     for (let i = plats.length - 1; i >= 0; i--) if (plats[i].x + plats[i].w < beforeX) { L && L.cache.delete(plats[i]); plats.splice(i, 1); }
     for (const k of ["route", "conns", "cells"]) { const a = lay[k]; for (let i = a.length - 1; i >= 0; i--) if (a[i].x1 < beforeX) a.splice(i, 1); }
-    lay.spots = lay.spots.filter((s) => s.x > beforeX); lay.caves = lay.caves.filter((s) => s.b > beforeX);
+    lay.spots = lay.spots.filter((s) => s.x > beforeX); lay.deco = lay.deco.filter((s) => s.x > beforeX); lay.caves = lay.caves.filter((s) => s.b > beforeX);
     solids[1].x = Math.max(solids[1].x, beforeX - 240); spawns[0].x = solids[1].x + 360;
   }
   // a whole level at once (landscape play)
@@ -431,6 +431,8 @@ function reeds(){
       T.rects = sc ? sc.atlas : {};
       if (T.sky) T.skyImg = img(`assets/scenery/${themeName}/sky.png`);
       if (T.far) T.farImg = img(`assets/scenery/${themeName}/far.png`);
+      const ca = (DS.CAVEART || {})[themeName]; // Robert's cave art for the layered levels (tools/cut_caves.py)
+      if (ca) { const d = `assets/scenery/${themeName}/cave/`; T.cave = { wall: img(d + "wall.png"), earth: img(d + "earth.png"), roof: img(d + "roof.png"), atlas: img(d + "atlas.png"), r: ca.atlas }; }
       const r = rng(themeName.length * 131 + 7);
       for (const row of T.rows) {
         row.list = []; let x = 0;
@@ -561,8 +563,17 @@ function reeds(){
   }
   // a layered level's ground: the caves' back wall, then the earth and rock over it, grass on the earth's top,
   // roots hanging from the cave roofs (src/rooms.js)
+  // the map's cave pictures once they have all loaded (else the code rock)
+  const ready = (i) => i && i.complete && i.naturalWidth;
+  function caveArt() { const c = T.cave; return c && ready(c.wall) && ready(c.earth) && ready(c.roof) && ready(c.atlas) ? c : null; }
+  function prop(g, cv, k, x, y, anchor, flip) { // a piece of the cave atlas: anchor "top" hangs from y, "bottom" stands on it
+    const r = cv.r[k]; if (!r) return;
+    const dx = Math.round(x - r[2] / 2), dy = anchor === "top" ? y : y - r[3];
+    if (flip) { g.save(); g.translate(dx + r[2], dy); g.scale(-1, 1); g.drawImage(cv.atlas, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]); g.restore(); }
+    else g.drawImage(cv.atlas, r[0], r[1], r[2], r[3], dx, dy, r[2], r[3]);
+  }
   function drawLayers(g, cam, lw, lh, X, Y, vis) {
-    const pal = T.ground, rk = L.rocks[pal] || (L.rocks[pal] = { earth: rock(pal), back: rock(pal, true) });
+    const pal = T.ground, cv = caveArt(), rk = cv ? { earth: cv.earth, back: cv.wall } : L.rocks[pal] || (L.rocks[pal] = { earth: rock(pal), back: rock(pal, true) });
     const by0 = Math.max(0, Y(FLOOR + 30)), by1 = Math.min(lh, Y(BOTTOM) + 4);
     fillRect(g, rk.back, cam, 0, by0, lw, by1 - by0);
     for (const s of solids) {
@@ -577,11 +588,25 @@ function reeds(){
         g.save(); g.beginPath(); g.rect(x, y - 8, w, Math.min(h, 64) + 8); g.clip();
         tiled(g, L.ground, cam.x / 2, y - 8, lw); g.restore();
       }
-      if (s.y + s.h <= BOTTOM - 1 && s.kind === "earth" && Y(s.y + s.h) > 0) { // the roof of a cave: roots and drips hang from it
+      if (cv && s.y + s.h <= BOTTOM - 1 && s.kind === "earth" && Y(s.y + s.h) > -60) { // Robert's cave roof hangs under it
+        const yb = Y(s.y + s.h);
+        g.save(); g.beginPath(); g.rect(x, yb - 12, w, cv.roof.height); g.clip();
+        tiled(g, cv.roof, cam.x / 2, yb - 12, lw); g.restore();
+      } else if (s.y + s.h <= BOTTOM - 1 && s.kind === "earth" && Y(s.y + s.h) > 0) { // the roof of a cave: roots and drips hang from it
         const yb = Y(s.y + s.h);
         g.fillStyle = "#0a0807"; g.fillRect(x, yb - 1, w, 2);
         for (let i = 0; i < w; i += 3) { const wx = Math.round(cam.x / 2) + x + i, n = (wx * 37) % 11; if (n < 4) { g.fillStyle = n ? "#1d1712" : "#2c3a22"; g.fillRect(x + i, yb, 1, 2 + n * 2); } }
       }
+    }
+    if (cv) { // the cave props: hanging from the roof, standing on whatever floor is under them
+      const HANG = ["hang1", "hang2", "hang3"], STAND = ["stand1", "stand2", "stand3", "stand4", "stand5"];
+      for (const d of lay.deco) {
+        if (!vis(d.x - 40, 80)) continue;
+        if (d.hang) prop(g, cv, HANG[d.k], X(d.x), Y(d.y) - 3, "top", d.x % 2 > 0.5);
+        else { const gy = surfaceBelow(d.x, CEIL_Y + 20); if (Math.abs(gy - BOTTOM) < 140) prop(g, cv, STAND[d.k], X(d.x), Y(gy) + 2, "bottom", (d.x | 0) % 3 === 0); }
+      }
+      for (const sp of lay.spots) if (sp.kind === "roots" && vis(sp.x - 60, 120)) prop(g, cv, "hang3", X(sp.x), Y(sp.y) - 3, "top");
+      return;
     }
     for (const sp of lay.spots) if (sp.kind === "roots" && vis(sp.x - 120, 240)) { // a curtain of hanging roots
       const x = X(sp.x), y = Y(sp.y);
@@ -604,7 +629,9 @@ function reeds(){
       g.fillStyle = "#4a3624"; g.fillRect(X(wx), y0, 4, y1 - y0);
       g.fillStyle = "#6b5034"; g.fillRect(X(wx), y0, 1, y1 - y0);
     }
-    for (const s of solids) if (s.kind === "stone" && vis(s.x, s.w)) g.drawImage(art(s, () => pa && pa.rects.block3 ? block(Math.round(s.w / 2), Math.round(s.h / 2)) : stone(s.w / 2, s.h / 2), pa && pa.rects.block3 ? tag : "code"), X(s.x), Y(s.y)); // a map without its blocks yet keeps the code stone
+    const cvr = World.layered && caveArt();
+    for (const s of solids) if (s.rubble && cvr && vis(s.x - 20, s.w + 40)) prop(g, cvr, "rubble" + s.rubble, X(s.x + s.w / 2), Y(s.y + s.h) + 2, "bottom"); // a fork's blocked floor: Robert's rubble
+    for (const s of solids) if (s.kind === "stone" && !(s.rubble && cvr) && vis(s.x, s.w)) g.drawImage(art(s, () => pa && pa.rects.block3 ? block(Math.round(s.w / 2), Math.round(s.h / 2)) : stone(s.w / 2, s.h / 2), pa && pa.rects.block3 ? tag : "code"), X(s.x), Y(s.y)); // a map without its blocks yet keeps the code stone
     if (!World.layered) { g.fillStyle = "#181210"; g.fillRect(0, fy + 60, lw, Math.max(0, lh - fy - 60)); tiled(g, L.ground, cam.x / 2, fy - 8, lw); }
     for (const s of solids) {
       if (s.kind !== "wall") continue;
@@ -614,7 +641,11 @@ function reeds(){
       const ex = s.x < 0 ? x0 + w - 1 : x0;
       for (let y = Math.max(0, Y(s.y)); y < Math.min(lh, fy + 2); y++) { px(g, ex, y, y % 2 ? "#3b2c22" : "#16110f"); }
     }
-    for (const p of plats) if (!p.ride && vis(p.x, p.w)) g.drawImage(art(p, () => pa ? walk(Math.round(p.w / 2), p.x) : wood(p.w / 2), tag), X(p.x), Y(p.y) - (pa ? 2 : 0));
+    for (const p of plats) if (p.trap && cvr && vis(p.x - 20, p.w + 40)) { // a shaft's trapdoor (swung open for a moment after a drop)
+      const open = p.openT && DS.G && DS.G.t - p.openT < 0.6, r = cvr.r[open ? "trapOpen" : "trap"];
+      if (r) g.drawImage(cvr.atlas, r[0], r[1], r[2], r[3], X(p.x), Y(p.y) - 3, open ? Math.round(r[2] * p.w / 2 / cvr.r.trap[2]) : Math.round(p.w / 2), open ? r[3] : Math.round(r[3] * p.w / 2 / r[2]));
+    }
+    for (const p of plats) if (!p.ride && !(p.trap && cvr) && vis(p.x, p.w)) g.drawImage(art(p, () => pa ? walk(Math.round(p.w / 2), p.x) : wood(p.w / 2), tag), X(p.x), Y(p.y) - (pa ? 2 : 0));
   }
 
   const World = DS.World = { theme, get themeName() { return themeName; }, W: W0, H, FLOOR, lay, layered: false, tierOf: RM.tierOf,
