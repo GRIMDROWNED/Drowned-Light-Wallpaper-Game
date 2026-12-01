@@ -5,6 +5,9 @@
      upper (UP)  rooftops and ruins on planks: harder foes, more loot, reached by stairs of planks
      main (MAIN) the old floor: the quick way through, ambush after ambush
      lower (LOW) caves under the ground: the Hollow Mist, its wells and the relic caches, reached down shafts
+   Since 2026-12-01 (Robert's sketch: tunnels winding down and back under the surface) the caves are warrens: a grid
+   of tunnels D rows deep, CW wide a cell, joined by a winding path from an entrance shaft to an exit shaft with U-turns,
+   dead ends (secrets at their tips) and the odd loop. Going down a row is a trapdoor drop, going up a climb of ledges.
    The level is still read left to right in 1200-wide columns, but each column can hold a room on each floor. Rooms
    come from the hand-made pieces below and are joined in sections: an upper loop, a lower loop, a fork (main floor
    blocked: up or down), a dead-end nook with a secret, or plain main floor. Every route ends at the boss on the right.
@@ -18,7 +21,9 @@
    World.lay.caves / spots. */
 "use strict";
 (function (DS) {
-  const UP = 440, MAIN = 860, CEIL = 1000, LOW = 1340, RW = 1200;
+  const UP = 440, MAIN = 860, CEIL = 1000, LOW = 1280, RW = 1200;
+  // the warrens: D rows of tunnels 280 tall, PITCH apart (a shaft's ledges every 105), cells CW wide (3 to a column)
+  const D = 5, PITCH = 420, CW = 400, TUN = LOW - CEIL, BOTTOM = LOW + (D - 1) * PITCH;
   // the maps with layered levels so far (Robert 2026-11-30: start with the Mire). ?rooms=all or ?rooms=off for testers
   const LAYERED = ["mire"];
   const q = typeof location !== "undefined" ? location.search : "";
@@ -35,23 +40,12 @@
     tower:  { p: [[0, 0, 380], [820, 0, 380]], s: [[380, 0, 440, 160]] },                    // a ruined tower top
     nest:   { p: [[0, 0, 1200], [450, -105, 300], [520, -210, 160]], perch: [[600, -210]] }, // a high nest, loot on top
   };
-  // Lower rooms (caves between CEIL and LOW): s = rock [x, y, w, h], p = ledges [x, y, w], perch = loot spots, flat =
-  // room for a Mist Well and its keepers.
-  const LOWER = {
-    tunnel:  { s: [[300, 1290, 140, 50], [780, 1300, 160, 40]] },
-    fangs:   { s: [[200, 1000, 120, 130], [640, 1000, 160, 110], [1000, 1000, 100, 140], [420, 1300, 120, 40]] },
-    shelves: { s: [[100, 1250, 300, 90], [560, 1290, 120, 50], [700, 1240, 340, 100]] },
-    ledges:  { p: [[300, 1235, 200], [650, 1150, 220], [950, 1235, 160]], perch: [[760, 1150]] },
-    pillars: { s: [[350, 1000, 90, 180], [800, 1000, 90, 180], [560, 1300, 100, 40]] },
-    hollow:  { s: [[60, 1310, 80, 30], [1060, 1310, 80, 30]], flat: true },
-    roots:   { s: [[500, 1270, 200, 70]], roots: true },
-  };
-  const UP_KEYS = Object.keys(UPPER), LOW_KEYS = Object.keys(LOWER);
+  const UP_KEYS = Object.keys(UPPER);
   const NO_GAPS = UP_KEYS.filter((k) => !UPPER[k].gaps);
   const SHAFT = 220; // a shaft's width; its ledges are 90 wide on alternate sides, 105 apart (a jump is ~120)
   const STAIR = 370; // three planks rising 105 each, 120 apart
 
-  const R = DS.Rooms = { UP, MAIN, CEIL, LOW, RW, SHAFT };
+  const R = DS.Rooms = { UP, MAIN, CEIL, LOW, RW, SHAFT, D, PITCH, CW, BOTTOM };
   R.on = (theme) => force === "all" || (force !== "off" && LAYERED.includes(theme));
   // which floor a height belongs to: 0 upper, 1 main (shaft tops count), 2 lower
   R.tierOf = (y) => (y < 600 ? 0 : y <= CEIL + 5 ? 1 : 2);
@@ -78,23 +72,23 @@
     if (kind === "plain") cols.push(col(0, {}));
     else if (kind === "nook") cols.push(col(0, { nook: r() < 0.5 ? "attic" : "cellar" }));
     else {
-      const k = kind === "fork" ? 3 : 2 + (r() < 0.4 ? 1 : 0);
+      const k = kind === "fork" ? 3 : kind === "lower" ? 3 + (r() < 0.4 ? 1 : 0) : 2 + (r() < 0.4 ? 1 : 0);
       const up = kind === "upper" || kind === "fork", low = kind === "lower" || kind === "fork";
       // the route the knight takes on its own: a fork must go up or down; a loop half the time
       const go = kind === "fork" ? (r() < 0.5 ? 0 : 2) : r() < 0.55 ? (up ? 0 : 2) : 1;
       let span = null;
-      if (low) { // the cave: from the first shaft's left side to the last shaft's right side; its well in the middle
-        const a = x + (up ? 720 : 250), b = x + (k - 1) * RW + (up ? 250 : 730) + SHAFT;
-        span = { a, b, well: Math.round((a + b) / 2) };
+      if (low) { // the warren under the section's columns (cells 3 to a column)
+        const W = k * 3;
+        // its ways in and out, clear of a fork's stairs and rubble (cell 2 in, cell 6 out; side ways only at 3 and 5)
+        const entry = up ? 2 : r() * 2 | 0, exit = up ? 6 : W - 1 - (r() * 2 | 0);
+        const g = R.warren(r, W, D, entry, exit, { tops: up ? (cl) => cl === 3 || cl === 5 : () => true });
+        span = R.describe({ x0: x, W, g, entry, exit });
         lay.caves.push(span);
       }
       for (let j = 0; j < k; j++) {
         const c = col(j, { go, kind });
         if (up) { c.up = kind === "fork" || (j === 1 && k === 3 && r() < 0.5) ? pick(r, NO_GAPS) : pick(r, UP_KEYS); c.upStart = j === 0; c.upEnd = j === k - 1; }
-        if (low) {
-          c.low = pick(r, LOW_KEYS); c.lowStart = j === 0; c.lowEnd = j === k - 1; c.span = span;
-          if (span.well >= c.x0 && span.well < c.x0 + RW) c.low = "hollow"; // the well's room is open ground
-        }
+        if (low) { c.span = span; c.lowStart = j === 0; c.lowEnd = j === k - 1; }
         if (kind === "fork" && j === 1) c.blocked = true;
         cols.push(c);
       }
@@ -105,6 +99,163 @@
     gen.x += cols.length * RW; gen.i += cols.length;
   };
 
+  // ---------------- the warrens (Robert's sketch 2026-12-01) ----------------
+  // a shaft at hx from the floor above (top) down to the floor below: a trapdoor over the hole, ledges zig-zagging
+  // down one side and the other every 105, so it can be climbed back up
+  function shaft(plats, lay, hx, top, bottom, w) {
+    plats.push({ x: hx, y: top, w: SHAFT, trap: true });
+    for (let k = 1, y = bottom - 105; y > top + 60; k++, y -= 105) plats.push({ x: k % 2 ? hx : hx + 130, y, w: 90 });
+    lay.conns.push({ kind: "shaft", x0: hx, x1: hx + SHAFT, cx: hx + SHAFT / 2, y0: top, y1: bottom, w });
+  }
+  // cave props along a stretch of tunnel (Robert's art, src/world.js): stalactites and roots from its roof, fungus,
+  // bones and stalagmites on its floor, kept off the shafts. Their own seed from the place, so the layout's dice don't change.
+  function decorate(lay, xa, xb, ceilY, floorY, above, below) {
+    let h = ((xa * 2654435761) ^ (floorY * 40503)) >>> 0; const d = () => ((h = (h * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const free = (x, pad, holes) => x > xa + pad && x < xb - pad && !holes.some(([a, b]) => x > a - pad && x < b + pad);
+    for (let x = xa + 40 + d() * 120; x < xb; x += 110 + d() * 200) if (free(x, 30, above)) lay.deco.push({ x, y: ceilY, hang: true, k: d() * 3 | 0 });
+    for (let x = xa + 60 + d() * 160; x < xb; x += 170 + d() * 240) if (free(x, 50, below)) lay.deco.push({ x, y: floorY, hang: false, k: d() * 5 | 0 });
+  }
+  // The layout: a winding path through a W x D grid from the entrance (row 0, column entry) to the exit (row 0, column
+  // exit), found by a randomised search that likes turns and U-turns and must reach the bottom row; then dead ends off it
+  // and the odd break-through between neighbouring tunnels; tops = the columns with a shaft up to the surface.
+  // Cells are numbered row * W + col; links are "a:b" with a < b.
+  R.warren = function (r, W, Dn, entry, exit, opts) {
+    const id = (row, col) => row * W + col, rowOf = (k) => (k / W) | 0, colOf = (k) => k % W;
+    const minL = Math.round(W * Dn * 0.42), maxL = Math.round(W * Dn * 0.68);
+    let best = null;
+    for (let attempt = 0; attempt < 12 && !best; attempt++) {
+      let budget = 30000;
+      const seen = new Set([id(0, entry)]), path = [id(0, entry)];
+      const dfs = (k, dir, deepest) => {
+        if (--budget < 0) return false;
+        const row = rowOf(k), col = colOf(k);
+        if (row === 0 && col === exit && path.length > 1) return path.length >= minL && deepest >= Dn - 1;
+        if (path.length >= maxL) return false;
+        const opt = [], h = dir === "l" || dir === "r";
+        const add = (nr, nc, w, dd) => { if (w > 0 && nr >= 0 && nr < Dn && nc >= 0 && nc < W && !seen.has(id(nr, nc))) opt.push({ k: id(nr, nc), w: w * (0.2 + r()), d: dd }); };
+        add(row, col + 1, dir === "r" ? 1.2 : h ? 0 : 1.6, "r");
+        add(row, col - 1, dir === "l" ? 1.2 : h ? 0 : 1.6, "l");
+        add(row + 1, col, row < Dn - 1 ? (h ? 1.3 : 0.6) : 0, "d");
+        add(row - 1, col, h ? 1 : 0.4, "u");
+        opt.sort((a, b) => b.w - a.w);
+        for (const o of opt) {
+          seen.add(o.k); path.push(o.k);
+          if (dfs(o.k, o.d, Math.max(deepest, rowOf(o.k)))) return true;
+          seen.delete(o.k); path.pop();
+        }
+        return false;
+      };
+      if (dfs(id(0, entry), "d", 0)) best = path.slice();
+    }
+    if (!best) { // (never seen, but just in case) a plain U: down, along the bottom, up
+      best = [id(0, entry)];
+      for (let row = 1; row < Dn; row++) best.push(id(row, entry));
+      for (let col = entry; col !== exit;) { col += Math.sign(exit - col); best.push(id(Dn - 1, col)); }
+      for (let row = Dn - 2; row >= 0; row--) best.push(id(row, exit));
+    }
+    const cells = new Set(best), links = new Set();
+    const link = (a, b) => links.add(a < b ? a + ":" + b : b + ":" + a);
+    for (let i = 1; i < best.length; i++) link(best[i - 1], best[i]);
+    const ends = [], nB = 1 + (r() < 0.6 ? 1 : 0) + (W > 9 && r() < 0.5 ? 1 : 0);
+    for (let t = 0; t < nB * 6 && ends.length < nB; t++) {
+      let k = best[1 + (r() * (best.length - 2) | 0)], made = 0;
+      const len = 1 + (r() * 3 | 0), dir = r() < 0.5 ? 1 : -1;
+      for (let s = 0; s < len; s++) {
+        const row = rowOf(k), col = colOf(k);
+        const tries = [[row, col + dir], [row, col - dir], [row + 1, col]].filter(([a, b]) => a >= 0 && a < Dn && b >= 0 && b < W && !cells.has(id(a, b)));
+        if (!tries.length) break;
+        const [a, b] = s === 0 || r() < 0.75 ? tries[0] : tries[tries.length - 1];
+        const n = id(a, b); cells.add(n); link(k, n); k = n; made++;
+      }
+      if (made) ends.push(k);
+    }
+    for (const k of cells) {
+      const row = rowOf(k), col = colOf(k);
+      if (col + 1 < W && cells.has(id(row, col + 1)) && r() < 0.3) link(k, id(row, col + 1));
+      if (row + 1 < Dn && cells.has(id(row + 1, col)) && r() < 0.12) link(k, id(row + 1, col));
+    }
+    const tops = [entry, exit];
+    for (const k of best) { const col = colOf(k); if (rowOf(k) === 0 && tops.every((t) => Math.abs(t - col) > 2) && (!opts || !opts.tops || opts.tops(col)) && r() < 0.35) tops.push(col); }
+    return { W, D: Dn, path: best, cells: [...cells], links: [...links], ends, tops };
+  };
+  // where everything in a warren sits in the world, and which way leads out from each cell (for the knight on its own)
+  R.describe = function ({ x0, W, g, entry, exit }) {
+    const cells = new Set(g.cells), links = new Set(g.links), id = (row, col) => row * W + col;
+    const CX = (col) => x0 + col * CW, hx = (col) => CX(col) + 90;
+    const linked = (a, b) => links.has(a < b ? a + ":" + b : b + ":" + a);
+    const near = (k) => { // the linked neighbours
+      const row = (k / W) | 0, col = k % W, out = [];
+      for (const [a, b] of [[row, col - 1], [row, col + 1], [row - 1, col], [row + 1, col]]) if (a >= 0 && a < D && b >= 0 && b < W && linked(k, id(a, b))) out.push(id(a, b));
+      return out;
+    };
+    const dist = new Map([[id(0, exit), 0]]), q = [id(0, exit)]; // steps to the exit from each cell
+    while (q.length) { const k = q.shift(); for (const n of near(k)) if (!dist.has(n)) { dist.set(n, dist.get(k) + 1); q.push(n); } }
+    const at = (k, side) => ({ x: CX(k % W) + (side ? 330 : 70), y: LOW + ((k / W) | 0) * PITCH }); // a floor spot off the shaft
+    const deepest = g.path.reduce((b, k, i) => ((k / W) | 0) > ((g.path[b] / W) | 0) || ((k / W) | 0) === ((g.path[b] / W) | 0) && Math.abs(i - g.path.length / 2) < Math.abs(b - g.path.length / 2) ? i : b, 0);
+    const wk = g.path[deepest], well = at(wk, 1);
+    let lo = wk, hi = wk; // the stretch of tunnel the well stands in (its keepers rise along it)
+    while (lo % W > 0 && linked(lo, lo - 1)) lo--;
+    while (hi % W < W - 1 && linked(hi, hi + 1)) hi++;
+    return {
+      x0, W, a: x0, b: CX(W), cells, links, path: g.path, ends: g.ends, dist, near, linked, at, wellIdx: deepest,
+      tops: g.tops.map((col) => ({ col, x0: hx(col), x1: hx(col) + SHAFT })), inX: hx(entry), outX: hx(exit), exitCell: id(0, exit),
+      well: well.x, wy: well.y, wlo: CX(lo % W) + 30, whi: CX(hi % W + 1) - 30, pts: g.path.map((k, i) => at(k, i & 1)), cellAt: (x, y) => { // the cell at a point (or -1)
+        const col = Math.floor((x - x0) / CW), row = Math.ceil((y - LOW - 5) / PITCH); // (a row's own floor, up to the floor above it)
+        return col >= 0 && col < W && row >= 0 && row < D && cells.has(id(row, col)) ? id(row, col) : -1;
+      },
+    };
+  };
+  // dig a warren: the earth round its tunnels, its shafts, walls between tunnels that don't join, props, the map's cells,
+  // spots for secrets and loot, and its ambushes (each springs when the knight comes near on its row)
+  R.dig = function (sp, solids, plats, lay, pool, ci) {
+    const { x0, W } = sp, id = (row, col) => row * W + col, CX = (col) => x0 + col * CW, xb = CX(W);
+    const has = (row, col) => sp.cells.has(id(row, col)), ceil = (row) => CEIL + row * PITCH, floor = (row) => LOW + row * PITCH;
+    const down = (row, col) => row < 0 ? sp.tops.some((t) => t.col === col) : has(row, col) && has(row + 1, col) && sp.linked(id(row, col), id(row + 1, col));
+    const hole = (col) => [CX(col) + 90, CX(col) + 90 + SHAFT];
+    for (let s = 0; s < D; s++) { // the earth over each row (the crust over row 0), holes where a shaft comes down
+      const top = s ? floor(s - 1) : MAIN;
+      let at = x0;
+      for (let col = 0; col < W; col++) {
+        if (!down(s - 1, col)) continue;
+        const [a, b] = hole(col);
+        if (a > at) solids.push({ x: at, y: top, w: a - at, h: ceil(s) - top, kind: "earth" });
+        at = b; shaft(plats, lay, a, top, floor(s), sp);
+      }
+      if (at < xb) solids.push({ x: at, y: top, w: xb - at, h: ceil(s) - top, kind: "earth" });
+    }
+    for (let row = 0; row < D; row++) { // solid earth where no tunnel runs, a wall between tunnels that don't join
+      for (let col = 0; col < W;) {
+        if (has(row, col)) {
+          if (col + 1 < W && has(row, col + 1) && !sp.linked(id(row, col), id(row, col + 1))) solids.push({ x: CX(col + 1) - 20, y: ceil(row), w: 40, h: TUN, kind: "earth" });
+          col++; continue;
+        }
+        let e = col; while (e < W && !has(row, e)) e++;
+        solids.push({ x: CX(col), y: ceil(row), w: CX(e) - CX(col), h: TUN, kind: "earth" });
+        col = e;
+      }
+    }
+    for (const k of sp.cells) { // the map's cells and the props
+      const row = (k / W) | 0, col = k % W;
+      lay.cells.push({ x0: CX(col), x1: CX(col) + CW, t: 2, fy: floor(row) });
+      decorate(lay, CX(col) + (col && !sp.linked(k, k - 1) ? 20 : 0), CX(col + 1) - (col + 1 < W && !sp.linked(k, k + 1) ? 20 : 0), ceil(row), floor(row),
+        down(row - 1, col) ? [hole(col)] : [], down(row, col) ? [hole(col)] : []);
+    }
+    // secrets at the dead ends; loot on a few cells along the way
+    for (const k of sp.ends) lay.spots.push(Object.assign({ kind: "secret" }, sp.at(k, (k % W) > 0 && sp.linked(k, k - 1) ? 1 : 0)));
+    for (let i = 4; i < sp.path.length - 2; i += 7) lay.spots.push(Object.assign({ kind: "ledge" }, sp.pts[i]));
+    // ambushes along the path, lighter than up top (the well has its keepers)
+    const encs = [];
+    for (let i = 3; i < sp.path.length - 1; i += 5) {
+      if (Math.abs(i - sp.wellIdx) <= 2) continue;
+      const k = sp.path[i], row = (k / W) | 0, run = [k];
+      for (const dir of [-1, 1]) for (let c = k, n = 0; n < 2; n++) { const nx = c + dir; if ((nx % W + W) % W !== (c % W) + dir || !sp.cells.has(nx) || !sp.linked(c, nx)) break; run.push(nx); c = nx; }
+      const foes = pool(ci + Math.floor(i / 6), 2, -2), spot = sp.at(k, 0);
+      encs.push({ x: spot.x, fy: floor(row), near: true, tier: 2, top: ceil(row) + 10, foes,
+        at: foes.map((_, j) => sp.at(run[j % run.length], j & 1).x), cp: { x: spot.x, y: floor(row), any: true } });
+    }
+    return encs;
+  };
+
   // ---------------- one column ----------------
   // Builds the column's ground, rooms, stairs and shafts into solids/plats and its ambushes, route and spots into lay.
   // pool(i, tier) gives the Drowned for an ambush (src/world.js).
@@ -113,32 +264,21 @@
     // where the connectors sit (local x)
     const stairUp = c.upStart ? 150 : null, upFrom = c.upStart ? 510 : 0;
     const upTo = c.upEnd ? 700 : RW, stairDown = c.upEnd ? 700 : null;
-    let shaftA = null, shaftB = null, caveLo = 0, caveHi = RW;
-    if (c.low) {
-      if (c.lowStart) { shaftA = c.up ? 720 : 250; caveLo = shaftA; }
-      if (c.lowEnd) { shaftB = c.up ? 250 : 730; caveHi = shaftB + SHAFT; }
-    }
-    if (c.nook === "cellar") { shaftA = 500; caveLo = 380; caveHi = 900; }
-    const holes = [shaftA, shaftB].filter((h) => h != null);
     const reserved = []; // main-floor spans kept clear of stones and planks
     const keep = (a, b) => reserved.push([a, b]);
+    const cellar = c.nook === "cellar", caveLo = 380, caveHi = 900;
 
-    // the ground: solid earth down to the cave floor, or a crust over the cave with holes for its shafts
-    const cave = c.low || c.nook === "cellar";
-    if (!cave) solids.push({ x: x0, y: MAIN, w: RW, h: LOW - MAIN, kind: "earth" });
-    else {
-      let at = 0;
-      for (const h of holes.slice().sort((a, b) => a - b)) { if (h > at) solids.push({ x: X(at), y: MAIN, w: h - at, h: CEIL - MAIN, kind: "earth" }); at = h + SHAFT; }
-      if (at < RW) solids.push({ x: X(at), y: MAIN, w: RW - at, h: CEIL - MAIN, kind: "earth" });
-      if (caveLo > 0) solids.push({ x: x0, y: CEIL, w: caveLo, h: LOW - CEIL, kind: "earth", under: true }); // (under the crust: no grass)
-      if (caveHi < RW) solids.push({ x: X(caveHi), y: CEIL, w: RW - caveHi, h: LOW - CEIL, kind: "earth", under: true });
-    }
-    // shafts: a trapdoor over the hole, ledges zig-zagging down the sides
-    for (const h of holes) {
-      plats.push({ x: X(h), y: MAIN, w: SHAFT, trap: true });
-      plats.push({ x: X(h), y: 1235, w: 90 }, { x: X(h + 130), y: 1130, w: 90 }, { x: X(h), y: 1025, w: 90 }, { x: X(h + 130), y: 920, w: 90 });
-      lay.conns.push({ kind: "shaft", x0: X(h), x1: X(h + SHAFT), cx: X(h + SHAFT / 2) });
-      keep(h - 60, h + SHAFT + 60);
+    // the ground: solid earth down to the bottom; a warren's columns are dug by R.dig (with the section's first column)
+    if (c.span) {
+      if (c.lowStart) encs.push(...R.dig(c.span, solids, plats, lay, pool, c.i));
+      for (const t of c.span.tops) if (t.x0 >= x0 && t.x0 < x0 + RW) keep(t.x0 - x0 - 60, t.x1 - x0 + 60);
+    } else if (!cellar) solids.push({ x: x0, y: MAIN, w: RW, h: BOTTOM - MAIN, kind: "earth" });
+    else { // a cellar: one cave under the crust, down a shaft at 500
+      solids.push({ x: x0, y: MAIN, w: 500, h: CEIL - MAIN, kind: "earth" }, { x: X(500 + SHAFT), y: MAIN, w: RW - 500 - SHAFT, h: CEIL - MAIN, kind: "earth" });
+      solids.push({ x: x0, y: CEIL, w: caveLo, h: TUN, kind: "earth", under: true }, { x: X(caveHi), y: CEIL, w: RW - caveHi, h: TUN, kind: "earth", under: true });
+      solids.push({ x: x0, y: LOW, w: RW, h: BOTTOM - LOW, kind: "earth" });
+      shaft(plats, lay, X(500), MAIN, LOW);
+      keep(440, 500 + SHAFT + 60);
     }
     // stairs of planks up to the upper floor (and down from it at its far end)
     const stair = (sx, dir) => {
@@ -174,25 +314,11 @@
       lay.spots.push({ kind: "secret", x: X(830), y: UP - 105 });
       lay.cells.push({ x0: X(560), x1: X(920), t: 0, nook: true });
     }
-    // the cave room, cut to fit between its shafts
-    const lowSpots = [];
-    if (cave) {
-      const P = c.low ? LOWER[c.low] : {};
-      const clear = (sx, sw) => sx >= caveLo && sx + sw <= caveHi && !holes.some((h) => sx < h + SHAFT + 60 && sx + sw > h - 60)
-        && !(c.span && Math.abs(X(sx + sw / 2) - c.span.well) < sw / 2 + 140);
-      for (const [sx, sy, sw, sh] of P.s || []) if (clear(sx, sw)) solids.push({ x: X(sx), y: sy, w: sw, h: sh, kind: "rock" });
-      for (const [px, py, pw] of P.p || []) if (clear(px, pw)) plats.push({ x: X(px), y: py, w: pw });
-      for (const [px, py] of P.perch || []) if (clear(px - 40, 80)) lowSpots.push({ x: X(px), y: py, high: true });
-      if (c.nook === "cellar") { lay.spots.push({ kind: "secret", x: X(820), y: LOW }); lay.spots.push({ kind: "cellar", x: X(440), y: LOW }); }
-      if (P.roots) lay.spots.push({ kind: "roots", x: X(500), y: CEIL });
-      lay.cells.push({ x0: X(caveLo), x1: X(caveHi), t: 2, nook: c.nook === "cellar" });
-      // cave props (Robert's art, src/world.js): stalactites and roots from the roof, fungus, bones and stalagmites on the
-      // floor. Their own seed from the column's x, so they don't change the layout's dice.
-      let h = (x0 * 2654435761) >>> 0; const d = () => ((h = (h * 1664525 + 1013904223) >>> 0) / 4294967296);
-      const free = (lx, pad) => lx > caveLo + pad && lx < caveHi - pad && !holes.some((o) => lx > o - pad && lx < o + SHAFT + pad)
-        && !(c.span && Math.abs(X(lx) - c.span.well) < 170);
-      for (let lx = caveLo + 60 + d() * 120; lx < caveHi; lx += 110 + d() * 200) if (free(lx, 40)) lay.deco.push({ x: X(lx), y: CEIL, hang: true, k: d() * 3 | 0 });
-      for (let lx = caveLo + 100 + d() * 160; lx < caveHi; lx += 180 + d() * 260) if (free(lx, 60)) lay.deco.push({ x: X(lx), y: LOW, hang: false, k: d() * 5 | 0 });
+    // the cellar's cave: a secret at its far end, props from its roof and on its floor
+    if (cellar) {
+      lay.spots.push({ kind: "secret", x: X(820), y: LOW }); lay.spots.push({ kind: "cellar", x: X(440), y: LOW });
+      lay.cells.push({ x0: X(caveLo), x1: X(caveHi), t: 2, fy: LOW, nook: true });
+      decorate(lay, X(caveLo), X(caveHi), CEIL, LOW, [[X(500), X(500 + SHAFT)]], []);
     }
     lay.cells.push({ x0, x1: x0 + RW, t: 1 });
 
@@ -223,15 +349,14 @@
     };
     amb(1, null, mainFloor, UP + 20);
     if (c.up && upFloor.length && (c.upStart || r() < 0.5)) amb(0, -1, upFloor, UP - 260);
-    if (c.low && !(c.span && c.low === "hollow")) amb(2, -2, [[caveLo + (shaftA != null ? SHAFT + 40 : 0), caveHi - (shaftB != null ? SHAFT + 40 : 0)]], CEIL + 10);
 
     // the route for the knight on its own, and spots for the mist and pickups
-    const seg = (a, b, t) => lay.route.push({ x0: X(a), x1: X(b), t });
+    const seg = (a, b, t) => lay.route.push(Object.assign({ x0: X(a), x1: X(b), t }, t === 2 ? { w: c.span } : null));
+    const inX = c.span && c.span.inX - x0, outX = c.span && c.span.outX - x0;
     if (c.go === 0) { if (c.upStart) { seg(0, 100, 1); seg(100, RW, 0); } else if (c.upEnd) { seg(0, upTo, 0); seg(upTo, RW, 1); } else seg(0, RW, 0); }
-    else if (c.go === 2) { if (c.lowStart) { seg(0, shaftA, 1); seg(shaftA, RW, 2); } else if (c.lowEnd) { seg(0, shaftB, 2); seg(shaftB, RW, 1); } else seg(0, RW, 2); }
+    else if (c.go === 2) { if (c.lowStart) { seg(0, inX, 1); seg(inX, RW, 2); } else if (c.lowEnd) { seg(0, outX, 2); seg(outX, RW, 1); } else seg(0, RW, 2); }
     else seg(0, RW, 1);
     for (const s of upSpots) lay.spots.push(Object.assign({ kind: s.high ? "perch" : "upper" }, s));
-    for (const s of lowSpots) lay.spots.push(Object.assign({ kind: "ledge" }, s));
     return encs;
   };
 })(window.DS = window.DS || {});

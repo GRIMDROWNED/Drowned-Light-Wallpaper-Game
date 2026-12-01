@@ -14,7 +14,7 @@
   function frame(w, layered) { // floor and the two end walls
     solids.length = 0; plats.length = 0; spawns.length = 0;
     for (const k in lay) lay[k].length = 0;
-    World.layered = !!layered; BOTTOM = layered ? RM.LOW : FLOOR; H = layered ? RM.LOW + 160 : 1000; World.H = H;
+    World.layered = !!layered; BOTTOM = layered ? RM.BOTTOM : FLOOR; H = layered ? RM.BOTTOM + 160 : 1000; World.H = H;
     solids.push({ x: -200, y: BOTTOM, w: w + 400, h: 300, kind: "floor" },
       { x: -200, y: -800, w: 240, h: H + 1000, kind: "wall" }, { x: w - 40, y: -800, w: 240, h: H + 1000, kind: "wall" });
     tail = null;
@@ -44,17 +44,17 @@
     theme(n);
     const layered = RM.on(themeName);
     frame(START + 2400, layered);
-    gen = { r: rng(seed), n, i: 0, x: START, done: null, layered, played: !!played, queue: [], bx: START };
+    gen = { r: rng(seed), n, i: 0, x: START, done: null, layered, played: !!played, queue: [], bx: START, dug: START };
   }
   function ends(w) { // move the floor's end and the right wall to w
     solids[0].w = w + 400; solids[2].x = w - 40; spawns[1].x = w - 120; World.W = w;
-    if (tail) { tail.x = gen.bx; tail.w = w + 400 - gen.bx; L && L.cache.delete(tail); }
+    if (tail) { tail.x = Math.max(gen.bx, gen.dug); tail.w = w + 400 - tail.x; L && L.cache.delete(tail); }
   }
   // a layered level's next column (src/rooms.js): its rooms, stairs and shafts, and its ambushes (one per floor)
   function column() {
     if (!gen.queue.length) RM.plan(gen, lay);
     const c = gen.queue.shift();
-    gen.bx = c.x0 + RM.RW;
+    gen.bx = c.x0 + RM.RW; gen.dug = Math.max(gen.dug, gen.bx, c.span ? c.span.b : 0); // (a warren is dug all at once)
     return RM.column(c, gen.r, solids, plats, lay, pool);
   }
   // the Drowned for a column's ambush: tier 1 (main) as many as the old stretches had; the upper room one fewer and
@@ -624,7 +624,7 @@ function reeds(){
       for (const d of lay.deco) {
         if (!vis(d.x - 40, 80)) continue;
         if (d.hang) prop(g, cv, HANG[d.k], X(d.x), Y(d.y) - 3, "top", d.x % 2 > 0.5);
-        else { const gy = surfaceBelow(d.x, CEIL_Y + 20); if (Math.abs(gy - BOTTOM) < 140) prop(g, cv, STAND[d.k], X(d.x), Y(gy) + 2, "bottom", (d.x | 0) % 3 === 0); }
+        else { const gy = surfaceBelow(d.x, d.y - 30); if (Math.abs(gy - d.y) < 4) prop(g, cv, STAND[d.k], X(d.x), Y(gy) + 2, "bottom", (d.x | 0) % 3 === 0); }
       }
       for (const sp of lay.spots) if (sp.kind === "roots" && vis(sp.x - 60, 120)) prop(g, cv, "hang3", X(sp.x), Y(sp.y) - 3, "top");
       return;
