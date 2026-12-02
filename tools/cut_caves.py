@@ -15,7 +15,7 @@ from PIL import Image
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else "/mnt/project-files/art-prompts/returned/side-view/levels"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-MAPS = ["mire"]
+MAPS = ["mire", "reaches", "abyss", "spires", "mines", "throne", "jade"]  # (cut only the maps whose pictures are back)
 TILE = 192      # the two seamless tiles, px square
 ROOF_H = 56     # the roof strip's height, px
 TRAP_W = 110    # a shaft is 220 world units wide
@@ -87,9 +87,10 @@ def pack(items):
 data = {}
 for mp in MAPS:
     src, out = os.path.join(SRC, mp), os.path.join(ROOT, "assets", "scenery", mp, "cave")
+    if not os.path.exists(os.path.join(src, "cave-wall.png")): continue  # not drawn yet: that map keeps the code rock
     os.makedirs(out, exist_ok=True)
     tile(os.path.join(src, "cave-wall.png"), TILE).save(os.path.join(out, "wall.png"))
-    tile(os.path.join(src, "earth.png"), TILE, 0.7)  # (a little darker: it sits under the darker grass strip).save(os.path.join(out, "earth.png"))
+    tile(os.path.join(src, "earth.png"), TILE, 0.7).save(os.path.join(out, "earth.png"))  # (a little darker: it sits under the darker grass strip)
     roof = key(Image.open(os.path.join(src, "cave-roof.png")))
     rows = np.where((roof[..., 3] > 0).sum(1) > 0)[0]; roof = roof[rows[0]:rows[-1] + 1]
     rim = shrink(roof, ROOF_H / roof.shape[0])

@@ -48,7 +48,7 @@
     const maze = isMaze(n), big = isArena(n) && !!played;
     const layered = RM.on(themeName) || maze || big;
     frame(START + 2400, layered);
-    gen = { r: rng(seed), n, i: 0, x: START, done: null, layered, played: !!played, queue: [], bx: START, dug: START, maze, big: isArena(n) };
+    gen = { r: rng(seed), n, i: 0, x: START, done: null, layered, played: !!played, queue: [], bx: START, dug: START, maze, big: isArena(n), theme: themeName };
     World.maze = maze; World.big = gen.big;
   }
   function ends(w) { // move the floor's end and the right wall to w
@@ -117,41 +117,95 @@
     return { x: bossX + 150, foes: [type || "champion"], at: [bossX + 1300], boss: true, bossX };
   }
   // A map's 10th level: the boss in a big arena. The ground rises and falls in steps of 70 (a jump for the knight and
-  // for the Drowned and bosses climbing after him) up to two steps either way: rises to stand on, pits to drop into,
-  // with stones to hop and planks overhead. (A flat level switched to landscape mid-run gets the rises and stones only.)
+  // for the Drowned and bosses climbing after him) one step at a time: rises to stand on, pits to drop into, with stones
+  // to hop and planks overhead. Each map's arena has its own shape (Robert 2026-12-02: "a unique layout for each boss
+  // fight map"): `way` lays out the heights to walk to ([height in steps, how long to stay there]) and the rest dresses it.
   const ARENA_W = 4200, STEP = 70, ARENA_HP = 2.5; // (a level 10 boss has 2.5x its health: Robert 2026-12-02 "much sturdier")
+  const ri = (r, a, b) => a + (r() * (b - a + 1) | 0);
+  const ARENAS = {
+    // the Mire: rolling hills and hollows, scaffolds of planks between
+    mire: { name: "Drowned Hollows", step: [220, 430], way: (r) => { const o = []; let s = r() < 0.5 ? 1 : -1; for (let i = 0; i < 8; i++, s = -s) o.push([s * ri(r, 2, 3), ri(r, 0, 2) * 140]); return o; },
+      stones: 0.6, planks: 0.55, scaffold: [560, 780, 3, 4] },
+    // the Reaches: a staircase of cliffs up to a high crag in the middle, a chasm past it, then broken ledges down
+    reaches: { name: "Storm Crags", step: [140, 210], way: (r) => [[ri(r, 1, 2), 280], [ri(r, 4, 5), 420], [-2, 280], [2, 300], [ri(r, 3, 4), 260], [0, 0]],
+      stones: 0.35, planks: 0.4, scaffold: [700, 900, 4, 5], bridges: true },
+    // the Abyss: one deep bowl in the middle, a long rotten bridge high over it, ladders of planks down its sides
+    abyss: { name: "The Black Pit", step: [210, 280], way: (r) => [[0, 500], [-ri(r, 4, 5), 900], [0, 0]],
+      stones: 0.25, planks: 0.35, scaffold: [520, 640, 4, 5], span: true },
+    // the Spires: level ground with towers of planks reaching high, bridged at the top
+    spires: { name: "Rift Spires", step: [300, 500], way: (r) => { const o = []; for (let i = 0; i < 6; i++) o.push([i % 2 ? 0 : ri(r, -1, 1), 300]); return o; },
+      stones: 0.2, planks: 0.3, towers: [520, 640, 5, 6] },
+    // the Mines: flat galleries cut by narrow pits, each with a plank bridge to walk across or drop through
+    mines: { name: "Collapsed Galleries", step: [120, 160], way: (r) => { const o = []; for (let i = 0; i < 5; i++) o.push([0, ri(r, 260, 420)], [-ri(r, 2, 3), ri(r, 120, 200)]); o.push([0, 0]); return o; },
+      stones: 0.5, planks: 0.3, scaffold: [900, 1100, 3, 3], bridges: true },
+    // the Throne: a stepped dais in the middle, the same on both sides, ledges hung either side of it
+    throne: { name: "Ashen Dais", step: [210, 210], way: null,
+      stones: 0, planks: 0, scaffold: null, dais: true },
+    // the Jade Hollow: crystal mounds, short and close, low planks to hop between them
+    jade: { name: "Crystal Mounds", step: [140, 210], way: (r) => { const o = []; for (let i = 0; i < 7; i++) o.push([ri(r, 1, 3), ri(r, 0, 1) * 140], [0, ri(r, 1, 2) * 140]); return o; },
+      stones: 0.8, planks: 0.7, scaffold: [800, 1000, 3, 3] },
+  };
   function bigArena(type) {
     const bossX = gen.x, r = rng(gen.n * 9173 + 41), end = bossX + ARENA_W, made = { s: [], p: [] };
+    const A = ARENAS[gen.theme] || ARENAS.mire;
     const solid = (o) => { solids.push(o); made.s.push(o); }, plank = (o) => { plats.push(o); made.p.push(o); };
-    const ground = [[bossX, 600, 0]]; // [x, w, height above the floor]
-    // hills and hollows in turn: climb a step at a time to a crest (2-3 steps up), then down to a pit floor (2-3 down)
-    let x = bossX + 600, h = 0, aim = r() < 0.5 ? 2 + (r() * 2 | 0) : -2 - (r() * 2 | 0);
-    while (x < end - 600) {
-      const w = Math.min(end - 500 - x, 220 + (r() * 4 | 0) * 70);
-      if (w < 160) break;
-      if (h === aim) aim = (aim > 0 ? -1 : 1) * (2 + (r() * 2 | 0)); // there: the next one the other way
-      h += Math.sign(aim - h);
-      ground.push([x, h === aim || r() < 0.4 ? w + 140 : w, h * STEP]); x += ground[ground.length - 1][1];
+    const ground = [[bossX, 600, 0]]; // [x, w, height above the floor in px]
+    let x = bossX + 600, h = 0;
+    const seg = (w, hh) => { ground.push([x, w, hh * STEP]); x += w; };
+    if (A.dais) { // the Throne: a dais in the middle, its steps the same on both sides
+      const t = ri(r, 4, 5), P = 560, sw = 210, x0 = bossX + ARENA_W / 2 - (2 * t * sw + P) / 2;
+      seg(x0 - x, 0);
+      for (let k = 1; k <= t; k++) seg(sw, k);
+      seg(P, t);
+      for (let k = t - 1; k >= 0; k--) seg(sw, k);
+    } else for (const [aim, stay] of A.way(r)) { // walk a step at a time to each height, then stay there a while
+      if (x >= end - 700) break;
+      while (h !== aim && x < end - 600) { h += Math.sign(aim - h); seg(ri(r, A.step[0], A.step[1]), h); }
+      if (stay && x < end - 600) seg(Math.min(stay, end - 600 - x), h);
     }
-    while (h !== 0) { h -= Math.sign(h); ground.push([x, 200, h * STEP]); x += 200; } // back to the floor at the far end
+    while (h !== 0) { h -= Math.sign(h); seg(200, h); } // back to the floor at the far end
     ground.push([x, end + 400 - x, 0]);
+    // (stepping down into a pit from a rise is two steps at most: 140, a plain jump back out on to its rim)
     if (gen.layered) {
-      // (stepping down into a pit from a rise is two steps at most: 140, a plain jump back out on to its rim)
       for (const [gx, gw, gh] of ground) solid({ x: gx, y: FLOOR - gh, w: gw, h: BOTTOM - FLOOR + gh, kind: "earth" });
       gen.dug = Math.max(gen.dug, end + 400);
     } else for (const [gx, gw, gh] of ground) if (gh > 0) solid({ x: gx, y: FLOOR - gh, w: gw, h: gh, kind: "stone" });
     const top = (gx, gh) => (gen.layered || gh > 0 ? FLOOR - gh : FLOOR);
+    const at = (sx) => { const g = ground.find(([gx, gw]) => sx >= gx && sx < gx + gw); return g ? top(g[0], g[2]) : FLOOR; };
     for (const [gx, gw, gh] of ground.slice(1, -1)) { // stones to hop on the wide stretches, planks over some
       const y = top(gx, gh);
-      if (gw >= 380 && r() < 0.6) { const sw = 90 + (r() * 3 | 0) * 20, sh = 50 + (r() * 3 | 0) * 15; solid({ x: gx + gw / 2 - sw / 2, y: y - sh, w: sw, h: sh, kind: "stone" }); }
-      if (r() < 0.55) plank({ x: gx + 30 + r() * Math.max(10, gw - 260), y: y - 115 - (r() < 0.4 ? 105 : 0), w: 180 + (r() * 3 | 0) * 20 });
+      if (gw >= 300 && r() < A.stones) { const sw = 80 + (r() * 3 | 0) * 20, sh = 45 + (r() * 3 | 0) * 15; solid({ x: gx + gw / 2 - sw / 2, y: y - sh, w: sw, h: sh, kind: "stone" }); }
+      if (r() < A.planks) plank({ x: gx + 30 + r() * Math.max(10, gw - 260), y: y - 115 - (r() < 0.4 ? 105 : 0), w: 180 + (r() * 3 | 0) * 20 });
     }
     plank({ x: bossX + 300, y: FLOOR - 120, w: 200 }); plank({ x: end - 500, y: FLOOR - 120, w: 200 });
     // scaffolds of planks to climb and drop from (Robert 2026-12-02: "more platforms so the player can climb and fall"):
-    // every ~650, three or four planks zig-zagging up 105 at a time from the ground under them
-    for (let sx = bossX + 700 + r() * 200; sx < end - 700; sx += 560 + r() * 220) {
-      const g = ground.find(([gx, gw]) => sx >= gx && sx < gx + gw), base = g ? top(g[0], g[2]) : FLOOR, n = 3 + (r() < 0.5 ? 1 : 0);
-      for (let k = 1; k <= n; k++) plank({ x: sx + (k % 2 ? 0 : 110) - 60, y: base - 105 * k, w: 150 + (k === n ? 60 : 0) });
+    // every so often, planks zig-zagging up 105 at a time from the ground under them
+    const climb = (sx, n, w) => { const base = at(sx); for (let k = 1; k <= n; k++) plank({ x: sx + (k % 2 ? 0 : 110) - 60, y: base - 105 * k, w: w + (k === n ? 60 : 0) }); return base - 105 * n; };
+    if (A.scaffold) for (let sx = bossX + 700 + r() * 200; sx < end - 700; sx += ri(r, A.scaffold[0], A.scaffold[1])) climb(sx, ri(r, A.scaffold[2], A.scaffold[3]), 150);
+    if (A.towers) { // the Spires: tall plank towers, each top bridged to the next
+      let last = null;
+      for (let sx = bossX + 750; sx < end - 700; sx += ri(r, A.towers[0], A.towers[1])) {
+        const y = climb(sx, ri(r, A.towers[2], A.towers[3]), 140);
+        if (last && Math.abs(last.y - y) <= 110) plank({ x: last.x + 200, y: Math.max(last.y, y), w: sx - last.x - 260 });
+        last = { x: sx, y };
+      }
+    }
+    if (A.bridges) for (let i = 1; i < ground.length - 1; i++) { // a plank across each pit below the floor, level with the floor
+      if (ground[i][2] >= 0 || ground[i - 1][2] < 0) continue;
+      let j = i; while (j + 1 < ground.length && ground[j + 1][2] < 0) j++;
+      const a = ground[i][0], b = ground[j][0] + ground[j][1];
+      if (b - a <= 900) plank({ x: a - 20, y: FLOOR, w: b - a + 40 });
+    }
+    if (A.span) { // the Abyss: a long bridge high over the bowl, ladders up to it from its rims
+      const low = ground.filter(([, , gh]) => gh < 0), a = low[0][0], b = low[low.length - 1][0] + low[low.length - 1][1];
+      plank({ x: a + 60, y: FLOOR - 200, w: b - a - 120 });
+      climb(a - 140, 2, 150); climb(b - 20, 2, 150);
+      for (let sx = a + 300; sx < b - 300; sx += 420) climb(sx, Math.max(2, Math.round((at(sx) - (FLOOR - 200)) / 105) - 1), 140); // and up out of its depths
+    }
+    if (A.dais) { // ledges either side of the dais, the same on both sides, and a high perch over it
+      const mid = bossX + ARENA_W / 2;
+      for (const d of [-1, 1]) { plank({ x: mid + d * 700 - 110, y: at(mid + d * 700) - 130, w: 220 }); plank({ x: mid + d * 1150 - 100, y: at(mid + d * 1150) - 120, w: 200 }); }
+      plank({ x: mid - 150, y: at(mid) - 140, w: 300 });
     }
     ends(end);
     gen.done = { bossX, plats: made.p, solids: made.s };
@@ -176,7 +230,7 @@
   // a whole level at once (landscape play)
   function level(n, seed, segs) {
     begin(n, seed, true);
-    const enc = extend(START + (segs || (gen.big ? 1 : gen.maze ? 18 : 6 + Math.min(4, n))) * SEG, true);
+    const enc = extend(START + (segs || (gen.big ? 1 : gen.maze ? RM.mazeCols(themeName) + 2 : 6 + Math.min(4, n))) * SEG, true);
     const boss = finish(DS.bossFor(n)); enc.push(boss);
     return { enc, bossX: boss.bossX };
   }
@@ -724,7 +778,7 @@ function reeds(){
     for (const p of plats) if (!p.ride && !(p.trap && cvr) && vis(p.x, p.w)) g.drawImage(art(p, () => pa ? walk(Math.round(p.w / 2), p.x) : wood(p.w / 2), tag), X(p.x), Y(p.y) - (pa ? 2 : 0));
   }
 
-  const World = DS.World = { theme, get themeName() { return themeName; }, W: W0, H, FLOOR, lay, layered: false, tierOf: RM.tierOf,
+  const World = DS.World = { theme, ARENAS, get themeName() { return themeName; }, W: W0, H, FLOOR, lay, layered: false, tierOf: RM.tierOf,
     get BOTTOM() { return BOTTOM; }, solids, plats, spawns, arena, level, begin, extend, finish, unfinish, prune, move, groundAt, solidAt, surfaceBelow, drawBackdrop, drawNear, drawWorld };
   arena();
 })(window.DS = window.DS || {});

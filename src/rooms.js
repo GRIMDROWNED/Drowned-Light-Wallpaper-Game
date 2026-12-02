@@ -24,8 +24,8 @@
   const UP = 440, MAIN = 860, CEIL = 1000, LOW = 1280, RW = 1200;
   // the warrens: D rows of tunnels 280 tall, PITCH apart (a shaft's ledges every 105), cells CW wide (3 to a column)
   const D = 5, PITCH = 420, CW = 400, TUN = LOW - CEIL, BOTTOM = LOW + (D - 1) * PITCH;
-  // the maps with layered levels so far (Robert 2026-11-30: start with the Mire). ?rooms=all or ?rooms=off for testers
-  const LAYERED = ["mire"];
+  // the maps with layered levels (Robert 2026-11-30: the Mire first; 2026-12-02: every map). ?rooms=off for testers
+  const LAYERED = ["mire", "reaches", "abyss", "spires", "mines", "throne", "jade", "shallows"];
   const q = typeof location !== "undefined" ? location.search : "";
   const force = /[?&]rooms=all/.test(q) ? "all" : /[?&]rooms=off/.test(q) ? "off" : null;
 
@@ -42,11 +42,24 @@
   };
   const UP_KEYS = Object.keys(UPPER);
   const NO_GAPS = UP_KEYS.filter((k) => !UPPER[k].gaps);
-  const MAZE_N = 4; // a level 9 maze: warrens of 4 columns side by side
+  /* Each map's level 9 maze has its own shape (Robert 2026-12-02: "a unique layout for each maze"): n warrens of k columns
+     side by side; vert > 1 winds up and down more, < 1 runs in long galleries; loops = side links (more ways round),
+     ends = dead ends per warren, len = how much of the grid its true path fills. */
+  const MAZES = {
+    mire:    { name: "Sunken Warrens",   n: 4, k: 4, vert: 1,   loops: 0.45, ends: [4, 5], len: [0.5, 0.75] },  // the first: twisty, loopy
+    reaches: { name: "Wind Shafts",      n: 5, k: 3, vert: 2.2, loops: 0.25, ends: [3, 4], len: [0.5, 0.75] },  // deep drops and climbs
+    abyss:   { name: "Abyssal Coils",    n: 3, k: 6, vert: 1.3, loops: 0.15, ends: [6, 8], len: [0.6, 0.85] },  // few, very long, many blind ends
+    spires:  { name: "Rift Halls",       n: 4, k: 4, vert: 0.7, loops: 0.7,  ends: [2, 3], len: [0.45, 0.7] },  // wide halls, ways round everywhere
+    mines:   { name: "Mine Galleries",   n: 6, k: 3, vert: 0.45, loops: 0.35, ends: [4, 5], len: [0.5, 0.7] },  // long level galleries, short drops
+    throne:  { name: "Throne Catacombs", n: 4, k: 4, vert: 1,   loops: 0.1,  ends: [7, 9], len: [0.55, 0.8] },  // a true labyrinth: one way, many blind
+    jade:    { name: "Crystal Veins",    n: 3, k: 5, vert: 1.7, loops: 0.5,  ends: [5, 6], len: [0.55, 0.8] },  // veins that twist through the deep
+  };
   const SHAFT = 220; // a shaft's width; its ledges are 90 wide on alternate sides, 105 apart (a jump is ~120)
   const STAIR = 370; // three planks rising 105 each, 120 apart
 
   const R = DS.Rooms = { UP, MAIN, CEIL, LOW, RW, SHAFT, D, PITCH, CW, BOTTOM };
+  R.MAZES = MAZES; R.maze = (theme) => MAZES[theme] || MAZES.mire;
+  R.mazeCols = (theme) => { const m = R.maze(theme); return m.n * m.k; };
   R.on = (theme) => force === "all" || (force !== "off" && LAYERED.includes(theme));
   // which floor a height belongs to: 0 upper, 1 main (shaft tops count), 2 lower
   R.tierOf = (y) => (y < 600 ? 0 : y <= CEIL + 5 ? 1 : 2);
@@ -75,14 +88,16 @@
     else if (kind === "nook") cols.push(col(0, { nook: r() < 0.5 ? "attic" : "cellar" }));
     else if (kind === "maze") {
       // Level 9 (Robert 2026-12-02: "completely underground ... plenty of mist wells making direction difficult ... heavy
-      // in traps ... larger than any other map"): MAZE_N warrens of 4 columns joined side by side underground, down a shaft
+      // in traps ... larger than any other map"): its map's warrens (MAZES) joined side by side underground, down a shaft
       // in the first (rubble on the surface just past it) and up a shaft at the far end of the last. Twistier than the
       // caves: more dead ends and loops; no other ways up.
       let row = null;
-      for (let m = 0; m < MAZE_N; m++) {
-        const k = 4, W = k * 3, x0 = x + m * k * RW, last = m === MAZE_N - 1;
+      const S = R.maze(gen.theme);
+      for (let m = 0; m < S.n; m++) {
+        const k = S.k, W = k * 3, x0 = x + m * k * RW, last = m === S.n - 1;
         const out = last ? null : 1 + (r() * (D - 1) | 0);
-        const g = R.warren(r, W, D, 0, W - 1, { inRow: row == null ? undefined : row, outRow: out == null ? undefined : out, noTops: true, ends: 4 + (r() * 2 | 0), loops: 0.45, minL: 0.5, maxL: 0.75 });
+        const g = R.warren(r, W, D, 0, W - 1, { inRow: row == null ? undefined : row, outRow: out == null ? undefined : out, noTops: true,
+          ends: S.ends[0] + (r() * (S.ends[1] - S.ends[0] + 1) | 0), loops: S.loops, minL: S.len[0], maxL: S.len[1], vert: S.vert });
         const span = R.describe({ x0, W, g, entry: 0, exit: W - 1 });
         span.maze = true; lay.caves.push(span);
         for (let j = 0; j < k; j++) cols.push(Object.assign({ x0: x0 + j * RW, i: gen.i + m * k + j }, { go: 2, kind, span, lowStart: j === 0, lowEnd: j === k - 1, blocked: m === 0 && j === 0 }));
@@ -156,8 +171,9 @@
         const add = (nr, nc, w, dd) => { if (w > 0 && nr >= 0 && nr < Dn && nc >= 0 && nc < W && !seen.has(id(nr, nc))) opt.push({ k: id(nr, nc), w: w * (0.2 + r()), d: dd }); };
         add(row, col + 1, dir === "r" ? 1.2 : h ? 0 : 1.6, "r");
         add(row, col - 1, dir === "l" ? 1.2 : h ? 0 : 1.6, "l");
-        add(row + 1, col, row < Dn - 1 ? (h ? 1.3 : 0.6) : 0, "d");
-        add(row - 1, col, h ? 1 : 0.4, "u");
+        const v = o.vert || 1; // (a map's maze can wind up and down more or less)
+        add(row + 1, col, row < Dn - 1 ? (h ? 1.3 : 0.6) * v : 0, "d");
+        add(row - 1, col, (h ? 1 : 0.4) * v, "u");
         opt.sort((a, b) => b.w - a.w);
         for (const o of opt) {
           seen.add(o.k); path.push(o.k);
