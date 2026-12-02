@@ -42,6 +42,7 @@
   };
   const UP_KEYS = Object.keys(UPPER);
   const NO_GAPS = UP_KEYS.filter((k) => !UPPER[k].gaps);
+  const MAZE_N = 4; // a level 9 maze: warrens of 4 columns side by side
   const SHAFT = 220; // a shaft's width; its ledges are 90 wide on alternate sides, 105 apart (a jump is ~120)
   const STAIR = 370; // three planks rising 105 each, 120 apart
 
@@ -57,7 +58,8 @@
   R.plan = function (gen, lay) {
     const r = gen.r, x = gen.x, first = gen.i === 0;
     let kind;
-    if (first) kind = "plain";
+    if (gen.maze) kind = first || gen.last === "maze" ? "plain" : "maze"; // level 9: the maze, a breather between
+    else if (first) kind = "plain";
     else if (gen.played && !gen.hadLow && gen.i >= 3) kind = r() < 0.5 ? "lower" : "fork"; // every played level has
     else if (gen.played && !gen.hadUp && gen.i >= 4) kind = "upper";                       // both an up and a down
     else {
@@ -71,6 +73,22 @@
     const col = (j, extra) => Object.assign({ x0: x + j * RW, i: gen.i + j }, extra);
     if (kind === "plain") cols.push(col(0, {}));
     else if (kind === "nook") cols.push(col(0, { nook: r() < 0.5 ? "attic" : "cellar" }));
+    else if (kind === "maze") {
+      // Level 9 (Robert 2026-12-02: "completely underground ... plenty of mist wells making direction difficult ... heavy
+      // in traps ... larger than any other map"): MAZE_N warrens of 4 columns joined side by side underground, down a shaft
+      // in the first (rubble on the surface just past it) and up a shaft at the far end of the last. Twistier than the
+      // caves: more dead ends and loops; no other ways up.
+      let row = null;
+      for (let m = 0; m < MAZE_N; m++) {
+        const k = 4, W = k * 3, x0 = x + m * k * RW, last = m === MAZE_N - 1;
+        const out = last ? null : 1 + (r() * (D - 1) | 0);
+        const g = R.warren(r, W, D, 0, W - 1, { inRow: row == null ? undefined : row, outRow: out == null ? undefined : out, noTops: true, ends: 4 + (r() * 2 | 0), loops: 0.45, minL: 0.5, maxL: 0.75 });
+        const span = R.describe({ x0, W, g, entry: 0, exit: W - 1 });
+        span.maze = true; lay.caves.push(span);
+        for (let j = 0; j < k; j++) cols.push(Object.assign({ x0: x0 + j * RW, i: gen.i + m * k + j }, { go: 2, kind, span, lowStart: j === 0, lowEnd: j === k - 1, blocked: m === 0 && j === 0 }));
+        row = out;
+      }
+    }
     else {
       const k = kind === "fork" ? 3 : kind === "lower" ? 3 + (r() < 0.4 ? 1 : 0) : 2 + (r() < 0.4 ? 1 : 0);
       const up = kind === "upper" || kind === "fork", low = kind === "lower" || kind === "fork";
@@ -121,15 +139,18 @@
   // Cells are numbered row * W + col; links are "a:b" with a < b.
   R.warren = function (r, W, Dn, entry, exit, opts) {
     const id = (row, col) => row * W + col, rowOf = (k) => (k / W) | 0, colOf = (k) => k % W;
-    const minL = Math.round(W * Dn * 0.42), maxL = Math.round(W * Dn * 0.68);
+    // (a maze's warrens join side by side: opts.inRow / outRow = a way in from the left / out to the right on that row,
+    // instead of a shaft from / to the surface)
+    const o = opts || {}, k0 = id(o.inRow == null ? 0 : o.inRow, entry), kE = id(o.outRow == null ? 0 : o.outRow, exit);
+    const minL = Math.round(W * Dn * (o.minL || 0.42)), maxL = Math.round(W * Dn * (o.maxL || 0.68));
     let best = null;
     for (let attempt = 0; attempt < 12 && !best; attempt++) {
       let budget = 30000;
-      const seen = new Set([id(0, entry)]), path = [id(0, entry)];
+      const seen = new Set([k0]), path = [k0];
       const dfs = (k, dir, deepest) => {
         if (--budget < 0) return false;
         const row = rowOf(k), col = colOf(k);
-        if (row === 0 && col === exit && path.length > 1) return path.length >= minL && deepest >= Dn - 1;
+        if (k === kE && path.length > 1) return path.length >= minL && deepest >= Dn - 1;
         if (path.length >= maxL) return false;
         const opt = [], h = dir === "l" || dir === "r";
         const add = (nr, nc, w, dd) => { if (w > 0 && nr >= 0 && nr < Dn && nc >= 0 && nc < W && !seen.has(id(nr, nc))) opt.push({ k: id(nr, nc), w: w * (0.2 + r()), d: dd }); };
@@ -145,18 +166,18 @@
         }
         return false;
       };
-      if (dfs(id(0, entry), "d", 0)) best = path.slice();
+      if (dfs(k0, "d", rowOf(k0))) best = path.slice();
     }
     if (!best) { // (never seen, but just in case) a plain U: down, along the bottom, up
-      best = [id(0, entry)];
-      for (let row = 1; row < Dn; row++) best.push(id(row, entry));
+      best = [k0];
+      for (let row = rowOf(k0) + 1; row < Dn; row++) best.push(id(row, entry));
       for (let col = entry; col !== exit;) { col += Math.sign(exit - col); best.push(id(Dn - 1, col)); }
-      for (let row = Dn - 2; row >= 0; row--) best.push(id(row, exit));
+      for (let row = Dn - 2; row >= rowOf(kE); row--) best.push(id(row, exit));
     }
     const cells = new Set(best), links = new Set();
     const link = (a, b) => links.add(a < b ? a + ":" + b : b + ":" + a);
     for (let i = 1; i < best.length; i++) link(best[i - 1], best[i]);
-    const ends = [], nB = 1 + (r() < 0.6 ? 1 : 0) + (W > 9 && r() < 0.5 ? 1 : 0);
+    const ends = [], nB = o.ends || 1 + (r() < 0.6 ? 1 : 0) + (W > 9 && r() < 0.5 ? 1 : 0);
     for (let t = 0; t < nB * 6 && ends.length < nB; t++) {
       let k = best[1 + (r() * (best.length - 2) | 0)], made = 0;
       const len = 1 + (r() * 3 | 0), dir = r() < 0.5 ? 1 : -1;
@@ -171,12 +192,14 @@
     }
     for (const k of cells) {
       const row = rowOf(k), col = colOf(k);
-      if (col + 1 < W && cells.has(id(row, col + 1)) && r() < 0.3) link(k, id(row, col + 1));
-      if (row + 1 < Dn && cells.has(id(row + 1, col)) && r() < 0.12) link(k, id(row + 1, col));
+      if (col + 1 < W && cells.has(id(row, col + 1)) && r() < (o.loops || 0.3)) link(k, id(row, col + 1));
+      if (row + 1 < Dn && cells.has(id(row + 1, col)) && r() < (o.loops || 0.3) * 0.4) link(k, id(row + 1, col));
     }
-    const tops = [entry, exit];
-    for (const k of best) { const col = colOf(k); if (rowOf(k) === 0 && tops.every((t) => Math.abs(t - col) > 2) && (!opts || !opts.tops || opts.tops(col)) && r() < 0.35) tops.push(col); }
-    return { W, D: Dn, path: best, cells: [...cells], links: [...links], ends, tops };
+    const tops = [];
+    if (o.inRow == null) tops.push(entry);
+    if (o.outRow == null) tops.push(exit);
+    if (!o.noTops) for (const k of best) { const col = colOf(k); if (rowOf(k) === 0 && tops.every((t) => Math.abs(t - col) > 2) && (!o.tops || o.tops(col)) && r() < 0.35) tops.push(col); }
+    return { W, D: Dn, path: best, cells: [...cells], links: [...links], ends, tops, inRow: o.inRow, outRow: o.outRow };
   };
   // where everything in a warren sits in the world, and which way leads out from each cell (for the knight on its own)
   R.describe = function ({ x0, W, g, entry, exit }) {
@@ -188,7 +211,8 @@
       for (const [a, b] of [[row, col - 1], [row, col + 1], [row - 1, col], [row + 1, col]]) if (a >= 0 && a < D && b >= 0 && b < W && linked(k, id(a, b))) out.push(id(a, b));
       return out;
     };
-    const dist = new Map([[id(0, exit), 0]]), q = [id(0, exit)]; // steps to the exit from each cell
+    const exitCell = id(g.outRow == null ? 0 : g.outRow, exit);
+    const dist = new Map([[exitCell, 0]]), q = [exitCell]; // steps to the exit from each cell
     while (q.length) { const k = q.shift(); for (const n of near(k)) if (!dist.has(n)) { dist.set(n, dist.get(k) + 1); q.push(n); } }
     const at = (k, side) => ({ x: CX(k % W) + (side ? 330 : 70), y: LOW + ((k / W) | 0) * PITCH }); // a floor spot off the shaft
     const deepest = g.path.reduce((b, k, i) => ((k / W) | 0) > ((g.path[b] / W) | 0) || ((k / W) | 0) === ((g.path[b] / W) | 0) && Math.abs(i - g.path.length / 2) < Math.abs(b - g.path.length / 2) ? i : b, 0);
@@ -198,8 +222,10 @@
     while (hi % W < W - 1 && linked(hi, hi + 1)) hi++;
     return {
       x0, W, a: x0, b: CX(W), cells, links, path: g.path, ends: g.ends, dist, near, linked, at, wellIdx: deepest,
-      tops: g.tops.map((col) => ({ col, x0: hx(col), x1: hx(col) + SHAFT })), inX: hx(entry), outX: hx(exit), exitCell: id(0, exit),
-      well: well.x, wy: well.y, wlo: CX(lo % W) + 30, whi: CX(hi % W + 1) - 30, pts: g.path.map((k, i) => at(k, i & 1)), cellAt: (x, y) => { // the cell at a point (or -1)
+      tops: g.tops.map((col) => ({ col, x0: hx(col), x1: hx(col) + SHAFT })), inX: g.inRow == null ? hx(entry) : null, outX: g.outRow == null ? hx(exit) : null, exitCell,
+      inRow: g.inRow, outRow: g.outRow,
+      well: well.x, wy: well.y, wlo: CX(lo % W) + 30, whi: CX(hi % W + 1) - 30,
+      run: (k) => { let a = k, b = k; while (a % W > 0 && linked(a, a - 1)) a--; while (b % W < W - 1 && linked(b, b + 1)) b++; return [CX(a % W) + 30, CX(b % W + 1) - 30]; }, pts: g.path.map((k, i) => at(k, i & 1)), cellAt: (x, y) => { // the cell at a point (or -1)
         const col = Math.floor((x - x0) / CW), row = Math.ceil((y - LOW - 5) / PITCH); // (a row's own floor, up to the floor above it)
         return col >= 0 && col < W && row >= 0 && row < D && cells.has(id(row, col)) ? id(row, col) : -1;
       },
@@ -233,6 +259,10 @@
         solids.push({ x: CX(col), y: ceil(row), w: CX(e) - CX(col), h: TUN, kind: "earth" });
         col = e;
       }
+    }
+    for (let row = 0; row < D; row++) { // its two ends shut (but where a maze's next warren joins on)
+      if (has(row, 0) && row !== sp.inRow) solids.push({ x: x0, y: ceil(row), w: 20, h: TUN, kind: "earth" });
+      if (has(row, W - 1) && row !== sp.outRow) solids.push({ x: xb - 20, y: ceil(row), w: 20, h: TUN, kind: "earth" });
     }
     for (const k of sp.cells) { // the map's cells and the props
       const row = (k / W) | 0, col = k % W;
@@ -352,9 +382,9 @@
 
     // the route for the knight on its own, and spots for the mist and pickups
     const seg = (a, b, t) => lay.route.push(Object.assign({ x0: X(a), x1: X(b), t }, t === 2 ? { w: c.span } : null));
-    const inX = c.span && c.span.inX - x0, outX = c.span && c.span.outX - x0;
+    const inX = c.span && c.span.inX != null ? c.span.inX - x0 : null, outX = c.span && c.span.outX != null ? c.span.outX - x0 : null;
     if (c.go === 0) { if (c.upStart) { seg(0, 100, 1); seg(100, RW, 0); } else if (c.upEnd) { seg(0, upTo, 0); seg(upTo, RW, 1); } else seg(0, RW, 0); }
-    else if (c.go === 2) { if (c.lowStart) { seg(0, inX, 1); seg(inX, RW, 2); } else if (c.lowEnd) { seg(0, outX, 2); seg(outX, RW, 1); } else seg(0, RW, 2); }
+    else if (c.go === 2) { if (c.lowStart && inX != null) { seg(0, inX, 1); seg(inX, RW, 2); } else if (c.lowEnd && outX != null) { seg(0, outX, 2); seg(outX, RW, 1); } else seg(0, RW, 2); }
     else seg(0, RW, 1);
     for (const s of upSpots) lay.spots.push(Object.assign({ kind: s.high ? "perch" : "upper" }, s));
     return encs;

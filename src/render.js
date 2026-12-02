@@ -565,7 +565,7 @@
       ctx.font = '600 11px "Inter", system-ui, sans-serif'; ctx.fillStyle = "#e8d6a0";
       ctx.fillText(`Dummy DPS ${(sum / span).toFixed(0)}  (last 5 s: ${sum})`, rx, y + 72);
     }
-    if (Wd.layered && G.scroll && !G.wall) miniMap(rx, y + 60);
+    if (Wd.layered && G.scroll && !G.wall && !Wd.maze) miniMap(rx, y + 60); // (no map in the level 9 maze: finding the way is the point)
     if (G.god) { ctx.font = '600 11px "Inter", system-ui, sans-serif'; ctx.fillStyle = "#ffd27a"; ctx.fillText("God mode", rx, y + (Wd.layered && G.scroll && !G.wall ? 140 : 88)); }
     if (G.auto && G.scroll) { // portrait: the knight fights on its own
       ctx.textAlign = "center"; ctx.font = '700 13px "Pixelify Sans", monospace';

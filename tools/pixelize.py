@@ -78,8 +78,11 @@ def fam_frames(src):
         out.append(rel)
     return out
 for fam in FAMILIARS: os.makedirs(os.path.join(OUT, "familiars", fam), exist_ok=True)
+# Robert's new creatures (2026-12-02) are cut by tools/cut_creatures.py into src/creatureart.js, not here
+CREATURES = {"shardcrab", "glasshart", "geodebrute", "stingmoth", "mawslug", "stingslug"}
 for group, target in (("knights", KNIGHT_H), ("drowned", FOE_H), ("familiars", None)):
     for folder in sorted(os.listdir(os.path.join(OUT, group))):
+        if folder in CREATURES: continue
         src = os.path.join(ART, group, folder) + "/" if folder in BOSSES and BOSSES[folder][0] is None else SRC + (BOSSES[folder][0] if folder in BOSSES else MINIONS[folder][0] if folder in MINIONS else "drowned/" + folder if group == "drowned" else folder) + "/"
         ref = Image.open(src + REF.get(folder, "side/walk1") + ".png").convert("RGBA")
         bb = ref.getbbox(); hgt = bb[3] - bb[1]

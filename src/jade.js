@@ -46,7 +46,7 @@
   // after Explore.build: find room on the floor for the pool, the Gatekeeper and the Watchers
   J.build = function (n, bossX) {
     J.clear();
-    if (!bossX || !isJade(n)) return;
+    if (!bossX || !isJade(n) || Wd.maze || Wd.big) return; // (not in the maze or the boss's arena: they need open floor)
     J.on = true;
     const r = rng(777 + n * 131), E = DS.Explore, lo = 1500, hi = bossX - 500;
     const stones = Wd.solids.filter((s) => s.kind === "stone");

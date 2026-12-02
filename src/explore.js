@@ -106,6 +106,8 @@
     if (c >= 4) out.push(kinds[2]);
     if (c >= 5) out.push(kinds[1]);
     while (out.length < c) out.push(kinds[0]);
+    const own = DS.LOCAL_FOES(n); // Robert's new creatures keep the wells where they live too: every other keeper
+    if (own.length) for (let j = 1; j < out.length; j += 2) out[j] = own[r() * own.length | 0];
     for (const t of out) if (DS.ENEMIES[t]) DS.Sprites.loadSet(DS.ENEMIES[t].sprite);
     return { kinds: out.filter((t) => DS.ENEMIES[t]), foes: [], up: false, free: false };
   }
@@ -205,7 +207,7 @@
     const item = (kind, x, y, extra) => {
       // along a little until it is on ground (not in a stone, over a shaft or in a warren's rock) and clear of another
       for (let k = 0; k < 12; k++) {
-        if (!Wd.groundAt(x, y)) { const fy = floorAt(x, y - 40); if (fy - y < 150) y = fy; }
+        if (!Wd.groundAt(x, y)) { const fy = floorAt(x, y - 200); if (fy - y < 150) y = fy; } // (a rise in the boss's arena: up on to it)
         if (!Wd.solidAt(x, y - 5) && Wd.groundAt(x, y) && !E.items.some((o) => Math.abs(o.x - x) < 60 && Math.abs(o.y - y) < 40)) break;
         x += 70;
       }
@@ -216,7 +218,7 @@
       const kind = kinds[r() * kinds.length | 0];
       E.traps.push({ kind, x, y, w: kind === "spikes" ? 70 : 60, cd: 0, seen, t: 0 });
     };
-    const caves = lay.caves.filter((c) => c.a > lo - 600 && c.b < hi + 300).map((c) => Object.assign({ y0: Wd.FLOOR + 130, y1: Wd.BOTTOM + 10, fy: c.wy || Wd.BOTTOM }, c));
+    const caves = lay.caves.filter((c) => c.a > lo - 600 && c.b < bossX + 100).map((c) => Object.assign({ y0: Wd.FLOOR + 130, y1: Wd.BOTTOM + 10, fy: c.wy || Wd.BOTTOM }, c));
     // as many patches as a flat level had (2 on level 1, up to 4): when the caves are fewer, mist also lies on stretches
     // of the main floor with no cave under them (between the rooftops and the ground)
     const want = Math.min(4, 2 + Math.floor(n / 3));
@@ -225,6 +227,19 @@
       if (caves.some((c) => c.a < cell.x1 + 600 && c.b > cell.x0 - 600)) continue;
       caves.push({ a: cell.x0 + 100, b: cell.x1 - 100, well: cell.x0 + 640, y0: 600, y1: Wd.FLOOR + 130, fy: Wd.FLOOR });
     }
+    // a level 9 maze's warrens are cut in three across, each with its own mist and its own well (Robert 2026-12-02:
+    // "plenty of mist wells making direction difficult"), and laid thick with traps
+    for (const c of caves.filter((k) => k.maze)) {
+      caves.splice(caves.indexOf(c), 1);
+      const third = (c.b - c.a) / 3;
+      for (let s = 0; s < 3; s++) {
+        const a = c.a + s * third, b = a + third, pts = c.pts.filter((q) => q.x >= a && q.x < b);
+        if (!pts.length) continue;
+        const mid = (pts.length - 1) / 2, wp = pts.reduce((m, q, i) => q.y > m.q.y || q.y === m.q.y && Math.abs(i - mid) < Math.abs(m.i - mid) ? { q, i } : m, { q: pts[0], i: 0 }).q;
+        const [wlo, whi] = c.run(c.cellAt(wp.x, wp.y));
+        caves.push({ a, b, y0: c.y0, y1: c.y1, fy: wp.y, well: wp.x, wy: wp.y, wlo, whi, pts, maze: true, slice: s });
+      }
+    }
     caves.sort((p, q) => p.a - q.a);
     caves.forEach((c, qi) => { // each cave fills with mist; its well in the middle, guarded
       const q = { a: c.a, b: c.b, y0: c.y0, y1: c.y1, fy: c.fy, fade: 1, cleared: false };
@@ -232,10 +247,10 @@
       const wy = c.wy || floorAt(c.well, q.y0);
       // a warren's (src/rooms.js) pickups and traps go on spots along its path: floorAt from the top would find buried rock
       const pt = (f) => c.pts[Math.min(c.pts.length - 1, Math.round(f * (c.pts.length - 1)))];
-      E.wells.push({ x: c.well, y: wy, lo: c.wlo, hi: c.whi, patch: q, charge: 0, lit: false, guard: keepers(n, qi, r) });
+      E.wells.push({ x: c.well, y: wy, lo: c.wlo, hi: c.whi, patch: q, charge: 0, lit: false, guard: !c.maze || c.slice === 1 ? keepers(n, qi, r) : null });
       if (c.pts) { const o = pt(0.12); item("oil", o.x, o.y); } else item("oil", c.a + 300, floorAt(c.a + 300, q.y0));
       if (qi % 2 === 0) item("flare", c.a - 160, floorAt(c.a - 160, Wd.FLOOR - 40));
-      const traps = 2 + (n >= 3 ? 1 : 0) + (n >= 7 ? 1 : 0);
+      const traps = c.maze ? Math.ceil(c.pts.length / 2.5) : 2 + (n >= 3 ? 1 : 0) + (n >= 7 ? 1 : 0);
       for (let k = 0; k < traps * 4 && E.traps.filter((t) => t.x > q.a && t.x < q.b).length < traps; k++) {
         const o = c.pts ? pt(0.15 + r() * 0.75) : null, x = o ? o.x : q.a + 320 + r() * (q.b - q.a - 640);
         if (Math.abs(x - c.well) > 150 || o && Math.abs(o.y - wy) > 100) trap(x, o ? o.y : floorAt(x, q.y0), n < 2 ? ["spikes", "snare"] : ["spikes", "snare", "rune"], false);

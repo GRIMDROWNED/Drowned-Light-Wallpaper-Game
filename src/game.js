@@ -277,6 +277,7 @@
       hp: d.hp, max: d.hp, chill: 0, freeze: 0, root: 0, kbT: 0, broken: 0, state: "move", st: 0, cd: rnd(0.4, 1.2), spawnT: d.dummy ? 0 : 0.5, jumpCd: 0, runT: 0, flash: 0,
       boss: d.boss ? { next: 0, phase: 1 } : null,
     };
+    if (d.fly && !d.boss) { e.fly = true; e.homeY = e.y - 70; } // a flier (the Sting Moth) hovers
     G.foes.push(e);
     if (!d.dummy) G.fx.push({ kind: "portal", x: e.x, y: e.y, t: 0, life: 0.7 });
     return e;
@@ -338,7 +339,7 @@
         else if (adx > 120) want = Math.sign(dx); else if (e.cd > 0) want = -Math.sign(dx) * 0.5;
       } else if (d.ai === "archer" || d.ai === "caster") {
         if (adx < d.keep * 0.6) want = -Math.sign(dx); else if (adx > d.keep * 1.2) want = Math.sign(dx);
-        if (d.ai === "caster" && adx < 130 && e.cd < d.cd - 0.8 && !e.blinkCd) blink(e);
+        if (d.ai === "caster" && !d.fly && !d.noBlink && adx < 130 && e.cd < d.cd - 0.8 && !e.blinkCd) blink(e);
         if (adx < d.reach && canSee(e, p) && e.cd <= 0) begin(e);
         if (e.hitWall && want) want = 0;
       } else if (d.ai === "boss") want = DS.Boss.think(e, dx, adx, dy);
@@ -367,6 +368,11 @@
     if (busy || e.root > 0) e.vx *= 0.8;
     if (e.state === "windup" || e.state === "recover" || e.state === "hurt") e.vx *= e.onGround ? 0.85 : 1;
     if (d.ai === "boss") DS.Boss.frame(e, dt); // a boss's every-frame steering (the fliers hold their height)
+    if (e.fly && !d.boss) { // a flier hovers about the knight's chest when it sees him (in reach of his blade), else bobs where it was
+      const aim = (target ? p.y - 40 : e.homeY) + Math.sin(G.t * 2.2 + e.x * 0.01) * 16;
+      e.vy += clamp((aim - e.y) * 4 - e.vy, -900 * dt, 900 * dt);
+      if (busy || e.root > 0) e.vy *= 0.8;
+    }
     if (!e.fly) e.vy = Math.min(P.maxFall, e.vy + P.gravity * dt);
     e.dropT = Math.max(0, (e.dropT || 0) - dt);
     const air = !e.onGround, fallV = e.vy;
@@ -563,6 +569,7 @@
         if (G.tok !== tok || !(G.mode === "play" || G.mode === "menu")) return;
         const x = clamp(e.at[i], 100, Wd.W - 100);
         const f = spawnFoe(type, x, Wd.surfaceBelow(x, e.top != null ? e.top : -2000)); f.enc = e;
+        if (e.sturdy && f.d.boss) f.hp = f.max = Math.round(f.max * e.sturdy); // a level 10 boss
       }, e.boss ? 700 : i * 260));
       if (e.boss) G.banner = { txt: DS.ENEMIES[e.foes[0]].title || DS.ENEMIES[e.foes[0]].name, t: 0 };
     }
@@ -699,7 +706,7 @@
     };
     if (want > t) { // down
       if (t === 0) { if (p.onPlat) { w.y = 1; w.jump = true; } return 1; } // off the planks, down to the floor
-      const sh = G.detour ? G.detour.cx && { cx: G.detour.cx } : seg && seg.w ? { cx: seg.w.inX + RM.SHAFT / 2 } : near("shaft");
+      const sh = G.detour ? G.detour.cx && { cx: G.detour.cx } : seg && seg.w && seg.w.inX != null ? { cx: seg.w.inX + RM.SHAFT / 2 } : near("shaft");
       if (!sh) return 1;
       const d = sh.cx - p.x;
       if (Math.abs(d) < 10) { if (p.onPlat) { w.y = 1; w.jump = true; } return 0; } // through the trapdoor, straight down the middle
@@ -712,12 +719,17 @@
   function climb(p, w, c) {
     if (p.x < c.x0 - 30 || p.x > c.x1 + 30) return Math.sign((c.kind === "stair" ? c.x0 + 20 : (c.x0 + c.x1) / 2) - p.x);
     let best = null;
-    for (const pl of Wd.plats) {
+    // (in the air, keep to the plank picked from the ground: once the knight rises past it, the next one up would turn
+    // him round mid-jump and he'd miss both: a deep warren shaft's zig-zag ledges)
+    const held = !p.onGround && G.climbTo && Wd.plats.includes(G.climbTo.pl) && p.y > G.climbTo.y - 130 ? G.climbTo : null;
+    if (held) { const pl = held.pl; best = { y: pl.y, x: pl.x, w: pl.w, d: p.x < pl.x ? pl.x - p.x : p.x > pl.x + pl.w ? p.x - pl.x - pl.w : 0 }; }
+    else for (const pl of Wd.plats) {
       if (pl.y > p.y - 40 || pl.y < p.y - 118 || pl.x > c.x1 + 30 || pl.x + pl.w < c.x0 - 30) continue;
       const d = p.x < pl.x ? pl.x - p.x : p.x > pl.x + pl.w ? p.x - pl.x - pl.w : 0;
-      if (!best || pl.y > best.y + 5 || Math.abs(pl.y - best.y) <= 5 && d < best.d) best = { y: pl.y, x: pl.x, w: pl.w, d };
+      if (!best || pl.y > best.y + 5 || Math.abs(pl.y - best.y) <= 5 && d < best.d) best = { y: pl.y, x: pl.x, w: pl.w, d, pl };
     }
     if (!best) return 0;
+    if (p.onGround) G.climbTo = best.pl ? { pl: best.pl, y: best.y } : null;
     const tx = clamp(p.x, best.x + 18, best.x + best.w - 18), mv = Math.abs(tx - p.x) < 6 ? 0 : Math.sign(tx - p.x);
     if (p.onGround && (best.d < 70 || mv && !Wd.groundAt(p.x + mv * 20, p.y))) w.jump = true;
     else if (!p.onGround && p.airJumps > 0 && p.vy > -60 && p.y - 20 > best.y) w.jump = true; // short: double jump
@@ -730,7 +742,7 @@
     if (k < 0) return 0;
     const col = k % sp.W, hx = sp.x0 + col * RM.CW + 90, cx = hx + RM.SHAFT / 2, dk = sp.dist.get(k);
     if (dk == null) return 0;
-    if (dk === 0) return climb(p, w, { x0: sp.outX, x1: sp.outX + RM.SHAFT });
+    if (dk === 0) return sp.outX == null ? 1 : climb(p, w, { x0: sp.outX, x1: sp.outX + RM.SHAFT }); // (a maze's: on into the next warren)
     const n = sp.near(k).find((m) => sp.dist.get(m) === dk - 1);
     if (n == null) return 0;
     if (n === k + 1 || n === k - 1) return n > k ? 1 : -1; // along the tunnel
@@ -754,7 +766,7 @@
     if (sp) { // the next cell on the way out (or out of a shaft into the nearest cell of the path)
       let to = k >= 0 ? sp.near(k).find((m) => sp.dist.get(m) === sp.dist.get(k) - 1) : null;
       if (to == null) { let bd = 1e9; sp.pts.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; to = sp.path[i]; } }); }
-      const at = k >= 0 && sp.dist.get(k) === 0 ? { x: sp.outX + 255, y: Wd.FLOOR } : sp.at(to, 0);
+      const at = k >= 0 && sp.dist.get(k) === 0 ? (sp.outX == null ? { x: sp.b + 70, y: sp.at(k, 0).y } : { x: sp.outX + 255, y: Wd.FLOOR }) : sp.at(to, 0);
       p.x = at.x; p.y = at.y;
     } else {
       const past = Math.max(p.x, G.detour ? G.detour.x : 0) + 60, seg = Wd.lay.route.find((s) => s.x0 > past) || { x0: past, t: 1 };
