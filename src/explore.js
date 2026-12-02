@@ -205,7 +205,7 @@
     const item = (kind, x, y, extra) => {
       // along a little until it is on ground (not in a stone, over a shaft or in a warren's rock) and clear of another
       for (let k = 0; k < 12; k++) {
-        if (!Wd.groundAt(x, y)) { const fy = floorAt(x, y - 40); if (fy - y < 150) y = fy; }
+        if (!Wd.groundAt(x, y)) { const fy = floorAt(x, y - 200); if (fy - y < 150) y = fy; } // (a rise in the boss's arena: up on to it)
         if (!Wd.solidAt(x, y - 5) && Wd.groundAt(x, y) && !E.items.some((o) => Math.abs(o.x - x) < 60 && Math.abs(o.y - y) < 40)) break;
         x += 70;
       }
@@ -216,7 +216,7 @@
       const kind = kinds[r() * kinds.length | 0];
       E.traps.push({ kind, x, y, w: kind === "spikes" ? 70 : 60, cd: 0, seen, t: 0 });
     };
-    const caves = lay.caves.filter((c) => c.a > lo - 600 && c.b < hi + 300).map((c) => Object.assign({ y0: Wd.FLOOR + 130, y1: Wd.BOTTOM + 10, fy: c.wy || Wd.BOTTOM }, c));
+    const caves = lay.caves.filter((c) => c.a > lo - 600 && c.b < bossX + 100).map((c) => Object.assign({ y0: Wd.FLOOR + 130, y1: Wd.BOTTOM + 10, fy: c.wy || Wd.BOTTOM }, c));
     // as many patches as a flat level had (2 on level 1, up to 4): when the caves are fewer, mist also lies on stretches
     // of the main floor with no cave under them (between the rooftops and the ground)
     const want = Math.min(4, 2 + Math.floor(n / 3));

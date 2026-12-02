@@ -712,12 +712,17 @@
   function climb(p, w, c) {
     if (p.x < c.x0 - 30 || p.x > c.x1 + 30) return Math.sign((c.kind === "stair" ? c.x0 + 20 : (c.x0 + c.x1) / 2) - p.x);
     let best = null;
-    for (const pl of Wd.plats) {
+    // (in the air, keep to the plank picked from the ground: once the knight rises past it, the next one up would turn
+    // him round mid-jump and he'd miss both: a deep warren shaft's zig-zag ledges)
+    const held = !p.onGround && G.climbTo && Wd.plats.includes(G.climbTo.pl) && p.y > G.climbTo.y - 130 ? G.climbTo : null;
+    if (held) { const pl = held.pl; best = { y: pl.y, x: pl.x, w: pl.w, d: p.x < pl.x ? pl.x - p.x : p.x > pl.x + pl.w ? p.x - pl.x - pl.w : 0 }; }
+    else for (const pl of Wd.plats) {
       if (pl.y > p.y - 40 || pl.y < p.y - 118 || pl.x > c.x1 + 30 || pl.x + pl.w < c.x0 - 30) continue;
       const d = p.x < pl.x ? pl.x - p.x : p.x > pl.x + pl.w ? p.x - pl.x - pl.w : 0;
-      if (!best || pl.y > best.y + 5 || Math.abs(pl.y - best.y) <= 5 && d < best.d) best = { y: pl.y, x: pl.x, w: pl.w, d };
+      if (!best || pl.y > best.y + 5 || Math.abs(pl.y - best.y) <= 5 && d < best.d) best = { y: pl.y, x: pl.x, w: pl.w, d, pl };
     }
     if (!best) return 0;
+    if (p.onGround) G.climbTo = best.pl ? { pl: best.pl, y: best.y } : null;
     const tx = clamp(p.x, best.x + 18, best.x + best.w - 18), mv = Math.abs(tx - p.x) < 6 ? 0 : Math.sign(tx - p.x);
     if (p.onGround && (best.d < 70 || mv && !Wd.groundAt(p.x + mv * 20, p.y))) w.jump = true;
     else if (!p.onGround && p.airJumps > 0 && p.vy > -60 && p.y - 20 > best.y) w.jump = true; // short: double jump

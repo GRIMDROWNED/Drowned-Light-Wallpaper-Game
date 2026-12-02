@@ -57,7 +57,8 @@
   R.plan = function (gen, lay) {
     const r = gen.r, x = gen.x, first = gen.i === 0;
     let kind;
-    if (first) kind = "plain";
+    if (gen.maze) kind = first || gen.last === "maze" ? "plain" : "maze"; // level 9: maze after maze, a breather between
+    else if (first) kind = "plain";
     else if (gen.played && !gen.hadLow && gen.i >= 3) kind = r() < 0.5 ? "lower" : "fork"; // every played level has
     else if (gen.played && !gen.hadUp && gen.i >= 4) kind = "upper";                       // both an up and a down
     else {
@@ -71,6 +72,13 @@
     const col = (j, extra) => Object.assign({ x0: x + j * RW, i: gen.i + j }, extra);
     if (kind === "plain") cols.push(col(0, {}));
     else if (kind === "nook") cols.push(col(0, { nook: r() < 0.5 ? "attic" : "cellar" }));
+    else if (kind === "maze") { // a warren 5 columns wide, the surface over it blocked by rubble in the middle: through it
+      const k = 5, W = k * 3, entry = r() * 2 | 0, exit = W - 1 - (r() * 2 | 0);
+      const g = R.warren(r, W, D, entry, exit, { tops: (cl) => cl !== 7, ends: 3 + (r() < 0.5 ? 1 : 0) });
+      const span = R.describe({ x0: x, W, g, entry, exit });
+      lay.caves.push(span);
+      for (let j = 0; j < k; j++) cols.push(col(j, { go: 2, kind, span, lowStart: j === 0, lowEnd: j === k - 1, blocked: j === 2 }));
+    }
     else {
       const k = kind === "fork" ? 3 : kind === "lower" ? 3 + (r() < 0.4 ? 1 : 0) : 2 + (r() < 0.4 ? 1 : 0);
       const up = kind === "upper" || kind === "fork", low = kind === "lower" || kind === "fork";
@@ -156,7 +164,7 @@
     const cells = new Set(best), links = new Set();
     const link = (a, b) => links.add(a < b ? a + ":" + b : b + ":" + a);
     for (let i = 1; i < best.length; i++) link(best[i - 1], best[i]);
-    const ends = [], nB = 1 + (r() < 0.6 ? 1 : 0) + (W > 9 && r() < 0.5 ? 1 : 0);
+    const ends = [], nB = opts && opts.ends || 1 + (r() < 0.6 ? 1 : 0) + (W > 9 && r() < 0.5 ? 1 : 0);
     for (let t = 0; t < nB * 6 && ends.length < nB; t++) {
       let k = best[1 + (r() * (best.length - 2) | 0)], made = 0;
       const len = 1 + (r() * 3 | 0), dir = r() < 0.5 ? 1 : -1;

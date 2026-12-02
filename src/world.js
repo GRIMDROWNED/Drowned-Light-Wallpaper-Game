@@ -40,11 +40,16 @@
   const POOL = [["footman", 0], ["revenant", 0], ["squire", 1], ["archer", 1], ["defiler", 2], ["blackguard", 3], ["hexbearer", 3]];
   const SEG = 1200, START = 700, BOSS_W = 1900;
   let gen = null;
+  // Level 9 of every map is a big maze (warrens all the way, the surface blocked over each one) and level 10 is only
+  // the boss, in a big arena of rises, pits and obstacles (Robert 2026-12-02). Both are layered, whatever the map.
+  const isMaze = (n) => n % MAP_LEVELS === MAP_LEVELS - 2, isArena = (n) => n % MAP_LEVELS === MAP_LEVELS - 1;
   function begin(n, seed, played) {
     theme(n);
-    const layered = RM.on(themeName);
+    const maze = isMaze(n), big = isArena(n) && !!played;
+    const layered = RM.on(themeName) || maze || big;
     frame(START + 2400, layered);
-    gen = { r: rng(seed), n, i: 0, x: START, done: null, layered, played: !!played, queue: [], bx: START, dug: START };
+    gen = { r: rng(seed), n, i: 0, x: START, done: null, layered, played: !!played, queue: [], bx: START, dug: START, maze, big: isArena(n) };
+    World.maze = maze; World.big = gen.big;
   }
   function ends(w) { // move the floor's end and the right wall to w
     solids[0].w = w + 400; solids[2].x = w - 40; spawns[1].x = w - 120; World.W = w;
@@ -99,14 +104,52 @@
   }
   function finish(type) { // the boss's clearing: flat, two ledges to dodge onto
     if (gen.layered) { while (gen.queue.length) column(); gen.x = gen.bx; } // finish the section under way
+    if (gen.big) return bigArena(type);
     const bossX = gen.x, a = { x: bossX + 350, y: 700, w: 220 }, b = { x: bossX + 1250, y: 700, w: 220 };
     plats.push(a, b); ends(bossX + BOSS_W);
-    gen.done = { bossX, plats: [a, b] };
+    gen.done = { bossX, plats: [a, b], solids: [] };
     return { x: bossX + 150, foes: [type || "champion"], at: [bossX + 1300], boss: true, bossX };
+  }
+  // A map's 10th level: the boss in a big arena. The ground rises and falls in steps of 70 (a jump for the knight and
+  // for the Drowned and bosses climbing after him) up to two steps either way: rises to stand on, pits to drop into,
+  // with stones to hop and planks overhead. (A flat level switched to landscape mid-run gets the rises and stones only.)
+  const ARENA_W = 4200, STEP = 70;
+  function bigArena(type) {
+    const bossX = gen.x, r = rng(gen.n * 9173 + 41), end = bossX + ARENA_W, made = { s: [], p: [] };
+    const solid = (o) => { solids.push(o); made.s.push(o); }, plank = (o) => { plats.push(o); made.p.push(o); };
+    const ground = [[bossX, 600, 0]]; // [x, w, height above the floor]
+    // hills and hollows in turn: climb a step at a time to a crest (2-3 steps up), then down to a pit floor (2-3 down)
+    let x = bossX + 600, h = 0, aim = r() < 0.5 ? 2 + (r() * 2 | 0) : -2 - (r() * 2 | 0);
+    while (x < end - 600) {
+      const w = Math.min(end - 500 - x, 220 + (r() * 4 | 0) * 70);
+      if (w < 160) break;
+      if (h === aim) aim = (aim > 0 ? -1 : 1) * (2 + (r() * 2 | 0)); // there: the next one the other way
+      h += Math.sign(aim - h);
+      ground.push([x, h === aim || r() < 0.4 ? w + 140 : w, h * STEP]); x += ground[ground.length - 1][1];
+    }
+    while (h !== 0) { h -= Math.sign(h); ground.push([x, 200, h * STEP]); x += 200; } // back to the floor at the far end
+    ground.push([x, end + 400 - x, 0]);
+    if (gen.layered) {
+      // (stepping down into a pit from a rise is two steps at most: 140, a plain jump back out on to its rim)
+      for (const [gx, gw, gh] of ground) solid({ x: gx, y: FLOOR - gh, w: gw, h: BOTTOM - FLOOR + gh, kind: "earth" });
+      gen.dug = Math.max(gen.dug, end + 400);
+    } else for (const [gx, gw, gh] of ground) if (gh > 0) solid({ x: gx, y: FLOOR - gh, w: gw, h: gh, kind: "stone" });
+    const top = (gx, gh) => (gen.layered || gh > 0 ? FLOOR - gh : FLOOR);
+    for (const [gx, gw, gh] of ground.slice(1, -1)) { // stones to hop on the wide stretches, planks over some
+      const y = top(gx, gh);
+      if (gw >= 380 && r() < 0.6) { const sw = 90 + (r() * 3 | 0) * 20, sh = 50 + (r() * 3 | 0) * 15; solid({ x: gx + gw / 2 - sw / 2, y: y - sh, w: sw, h: sh, kind: "stone" }); }
+      if (r() < 0.55) plank({ x: gx + 30 + r() * Math.max(10, gw - 260), y: y - 115 - (r() < 0.4 ? 105 : 0), w: 180 + (r() * 3 | 0) * 20 });
+    }
+    plank({ x: bossX + 300, y: FLOOR - 120, w: 200 }); plank({ x: end - 500, y: FLOOR - 120, w: 200 });
+    ends(end);
+    gen.done = { bossX, plats: made.p, solids: made.s };
+    return { x: bossX + 150, foes: [type || "champion"], at: [bossX + ARENA_W / 2], boss: true, bossX };
   }
   function unfinish() {
     if (!gen || !gen.done) return;
     for (const p of gen.done.plats) plats.splice(plats.indexOf(p), 1);
+    for (const s of gen.done.solids) { const i = solids.indexOf(s); if (i >= 0) solids.splice(i, 1); }
+    gen.dug = Math.min(gen.dug, gen.bx);
     gen.done = null; ends(gen.x + 2400);
   }
   // the endless run: forget the swamp far behind and wall it off
@@ -121,7 +164,7 @@
   // a whole level at once (landscape play)
   function level(n, seed, segs) {
     begin(n, seed, true);
-    const enc = extend(START + (segs || 6 + Math.min(4, n)) * SEG, true);
+    const enc = extend(START + (segs || (gen.big ? 1 : gen.maze ? 13 : 6 + Math.min(4, n))) * SEG, true);
     const boss = finish(DS.bossFor(n)); enc.push(boss);
     return { enc, bossX: boss.bossX };
   }
