@@ -113,7 +113,7 @@
   // A map's 10th level: the boss in a big arena. The ground rises and falls in steps of 70 (a jump for the knight and
   // for the Drowned and bosses climbing after him) up to two steps either way: rises to stand on, pits to drop into,
   // with stones to hop and planks overhead. (A flat level switched to landscape mid-run gets the rises and stones only.)
-  const ARENA_W = 4200, STEP = 70;
+  const ARENA_W = 4200, STEP = 70, ARENA_HP = 2.5; // (a level 10 boss has 2.5x its health: Robert 2026-12-02 "much sturdier")
   function bigArena(type) {
     const bossX = gen.x, r = rng(gen.n * 9173 + 41), end = bossX + ARENA_W, made = { s: [], p: [] };
     const solid = (o) => { solids.push(o); made.s.push(o); }, plank = (o) => { plats.push(o); made.p.push(o); };
@@ -141,9 +141,15 @@
       if (r() < 0.55) plank({ x: gx + 30 + r() * Math.max(10, gw - 260), y: y - 115 - (r() < 0.4 ? 105 : 0), w: 180 + (r() * 3 | 0) * 20 });
     }
     plank({ x: bossX + 300, y: FLOOR - 120, w: 200 }); plank({ x: end - 500, y: FLOOR - 120, w: 200 });
+    // scaffolds of planks to climb and drop from (Robert 2026-12-02: "more platforms so the player can climb and fall"):
+    // every ~650, three or four planks zig-zagging up 105 at a time from the ground under them
+    for (let sx = bossX + 700 + r() * 200; sx < end - 700; sx += 560 + r() * 220) {
+      const g = ground.find(([gx, gw]) => sx >= gx && sx < gx + gw), base = g ? top(g[0], g[2]) : FLOOR, n = 3 + (r() < 0.5 ? 1 : 0);
+      for (let k = 1; k <= n; k++) plank({ x: sx + (k % 2 ? 0 : 110) - 60, y: base - 105 * k, w: 150 + (k === n ? 60 : 0) });
+    }
     ends(end);
     gen.done = { bossX, plats: made.p, solids: made.s };
-    return { x: bossX + 150, foes: [type || "champion"], at: [bossX + ARENA_W / 2], boss: true, bossX };
+    return { x: bossX + 150, foes: [type || "champion"], at: [bossX + ARENA_W / 2], boss: true, bossX, sturdy: ARENA_HP };
   }
   function unfinish() {
     if (!gen || !gen.done) return;
@@ -164,7 +170,7 @@
   // a whole level at once (landscape play)
   function level(n, seed, segs) {
     begin(n, seed, true);
-    const enc = extend(START + (segs || (gen.big ? 1 : gen.maze ? 13 : 6 + Math.min(4, n))) * SEG, true);
+    const enc = extend(START + (segs || (gen.big ? 1 : gen.maze ? 18 : 6 + Math.min(4, n))) * SEG, true);
     const boss = finish(DS.bossFor(n)); enc.push(boss);
     return { enc, bossX: boss.bossX };
   }

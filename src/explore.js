@@ -162,7 +162,7 @@
       E.wells.push({ x: wx, y: floorAt(wx), patch: q, charge: 0, lit: false, guard: keepers(n, qi, r) });
       item("oil", q.a + 90);                    // a drop of oil just inside the edge
       if (qi % 2 === 0) item("flare", q.a - 160); // a flare waiting before every other patch
-      const traps = 2 + (n >= 3 ? 1 : 0) + (n >= 7 ? 1 : 0);
+      const traps = c.maze ? Math.ceil(c.pts.length / 2.5) : 2 + (n >= 3 ? 1 : 0) + (n >= 7 ? 1 : 0);
       for (let k = 0; k < traps * 3 && E.traps.filter((t) => t.x > q.a && t.x < q.b).length < traps; k++) {
         const x = q.a + 150 + r() * (L - 250);
         if (Math.abs(x - wx) > 90) trap(x, n < 2 ? ["spikes", "snare"] : ["spikes", "snare", "rune"]);
@@ -225,6 +225,19 @@
       if (caves.some((c) => c.a < cell.x1 + 600 && c.b > cell.x0 - 600)) continue;
       caves.push({ a: cell.x0 + 100, b: cell.x1 - 100, well: cell.x0 + 640, y0: 600, y1: Wd.FLOOR + 130, fy: Wd.FLOOR });
     }
+    // a level 9 maze's warrens are cut in three across, each with its own mist and its own well (Robert 2026-12-02:
+    // "plenty of mist wells making direction difficult"), and laid thick with traps
+    for (const c of caves.filter((k) => k.maze)) {
+      caves.splice(caves.indexOf(c), 1);
+      const third = (c.b - c.a) / 3;
+      for (let s = 0; s < 3; s++) {
+        const a = c.a + s * third, b = a + third, pts = c.pts.filter((q) => q.x >= a && q.x < b);
+        if (!pts.length) continue;
+        const mid = (pts.length - 1) / 2, wp = pts.reduce((m, q, i) => q.y > m.q.y || q.y === m.q.y && Math.abs(i - mid) < Math.abs(m.i - mid) ? { q, i } : m, { q: pts[0], i: 0 }).q;
+        const [wlo, whi] = c.run(c.cellAt(wp.x, wp.y));
+        caves.push({ a, b, y0: c.y0, y1: c.y1, fy: wp.y, well: wp.x, wy: wp.y, wlo, whi, pts, maze: true, slice: s });
+      }
+    }
     caves.sort((p, q) => p.a - q.a);
     caves.forEach((c, qi) => { // each cave fills with mist; its well in the middle, guarded
       const q = { a: c.a, b: c.b, y0: c.y0, y1: c.y1, fy: c.fy, fade: 1, cleared: false };
@@ -232,10 +245,10 @@
       const wy = c.wy || floorAt(c.well, q.y0);
       // a warren's (src/rooms.js) pickups and traps go on spots along its path: floorAt from the top would find buried rock
       const pt = (f) => c.pts[Math.min(c.pts.length - 1, Math.round(f * (c.pts.length - 1)))];
-      E.wells.push({ x: c.well, y: wy, lo: c.wlo, hi: c.whi, patch: q, charge: 0, lit: false, guard: keepers(n, qi, r) });
+      E.wells.push({ x: c.well, y: wy, lo: c.wlo, hi: c.whi, patch: q, charge: 0, lit: false, guard: !c.maze || c.slice === 1 ? keepers(n, qi, r) : null });
       if (c.pts) { const o = pt(0.12); item("oil", o.x, o.y); } else item("oil", c.a + 300, floorAt(c.a + 300, q.y0));
       if (qi % 2 === 0) item("flare", c.a - 160, floorAt(c.a - 160, Wd.FLOOR - 40));
-      const traps = 2 + (n >= 3 ? 1 : 0) + (n >= 7 ? 1 : 0);
+      const traps = c.maze ? Math.ceil(c.pts.length / 2.5) : 2 + (n >= 3 ? 1 : 0) + (n >= 7 ? 1 : 0);
       for (let k = 0; k < traps * 4 && E.traps.filter((t) => t.x > q.a && t.x < q.b).length < traps; k++) {
         const o = c.pts ? pt(0.15 + r() * 0.75) : null, x = o ? o.x : q.a + 320 + r() * (q.b - q.a - 640);
         if (Math.abs(x - c.well) > 150 || o && Math.abs(o.y - wy) > 100) trap(x, o ? o.y : floorAt(x, q.y0), n < 2 ? ["spikes", "snare"] : ["spikes", "snare", "rune"], false);

@@ -563,6 +563,7 @@
         if (G.tok !== tok || !(G.mode === "play" || G.mode === "menu")) return;
         const x = clamp(e.at[i], 100, Wd.W - 100);
         const f = spawnFoe(type, x, Wd.surfaceBelow(x, e.top != null ? e.top : -2000)); f.enc = e;
+        if (e.sturdy && f.d.boss) f.hp = f.max = Math.round(f.max * e.sturdy); // a level 10 boss
       }, e.boss ? 700 : i * 260));
       if (e.boss) G.banner = { txt: DS.ENEMIES[e.foes[0]].title || DS.ENEMIES[e.foes[0]].name, t: 0 };
     }
@@ -699,7 +700,7 @@
     };
     if (want > t) { // down
       if (t === 0) { if (p.onPlat) { w.y = 1; w.jump = true; } return 1; } // off the planks, down to the floor
-      const sh = G.detour ? G.detour.cx && { cx: G.detour.cx } : seg && seg.w ? { cx: seg.w.inX + RM.SHAFT / 2 } : near("shaft");
+      const sh = G.detour ? G.detour.cx && { cx: G.detour.cx } : seg && seg.w && seg.w.inX != null ? { cx: seg.w.inX + RM.SHAFT / 2 } : near("shaft");
       if (!sh) return 1;
       const d = sh.cx - p.x;
       if (Math.abs(d) < 10) { if (p.onPlat) { w.y = 1; w.jump = true; } return 0; } // through the trapdoor, straight down the middle
@@ -735,7 +736,7 @@
     if (k < 0) return 0;
     const col = k % sp.W, hx = sp.x0 + col * RM.CW + 90, cx = hx + RM.SHAFT / 2, dk = sp.dist.get(k);
     if (dk == null) return 0;
-    if (dk === 0) return climb(p, w, { x0: sp.outX, x1: sp.outX + RM.SHAFT });
+    if (dk === 0) return sp.outX == null ? 1 : climb(p, w, { x0: sp.outX, x1: sp.outX + RM.SHAFT }); // (a maze's: on into the next warren)
     const n = sp.near(k).find((m) => sp.dist.get(m) === dk - 1);
     if (n == null) return 0;
     if (n === k + 1 || n === k - 1) return n > k ? 1 : -1; // along the tunnel
@@ -759,7 +760,7 @@
     if (sp) { // the next cell on the way out (or out of a shaft into the nearest cell of the path)
       let to = k >= 0 ? sp.near(k).find((m) => sp.dist.get(m) === sp.dist.get(k) - 1) : null;
       if (to == null) { let bd = 1e9; sp.pts.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; to = sp.path[i]; } }); }
-      const at = k >= 0 && sp.dist.get(k) === 0 ? { x: sp.outX + 255, y: Wd.FLOOR } : sp.at(to, 0);
+      const at = k >= 0 && sp.dist.get(k) === 0 ? (sp.outX == null ? { x: sp.b + 70, y: sp.at(k, 0).y } : { x: sp.outX + 255, y: Wd.FLOOR }) : sp.at(to, 0);
       p.x = at.x; p.y = at.y;
     } else {
       const past = Math.max(p.x, G.detour ? G.detour.x : 0) + 60, seg = Wd.lay.route.find((s) => s.x0 > past) || { x0: past, t: 1 };
