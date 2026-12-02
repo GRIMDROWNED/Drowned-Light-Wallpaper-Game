@@ -257,6 +257,23 @@
     tideleech: minion("tideleech", { name: "Tide Leech", ai: "leaper", hp: 90, speed: 110, dmg: 14, reach: 220, windup: 0.5, cd: 1.8, w: 70, h: 50, leap: [440, -300], poise: true }),
     acolyte: minion("acolyte", { name: "Cinder Acolyte", ai: "caster", hp: 55, speed: 90, dmg: 12, reach: 500, keep: 260, windup: 0.6, cd: 2.4, w: 40, h: 72, orb: 230 }),
   });
+  /* Robert's new creatures (2026-12-02, tools/cut_creatures.py): one pose each, bent in the cutter into a walk, a lean back
+     before the blow, a lunge, a flinch and a fall. The tall sheet's three live in the Jade Hollow (levels 61-70), the wide
+     sheet's in every maze level (9, 19, 29...): DS.LOCAL_FOES. fly: hovers at the knight's height (src/game.js). */
+  const creature = (type, fly, extra) => Object.assign({
+    sprite: Object.assign({ folder: "drowned/" + type, idle: ["right"], run: seq("side/walk", 4), jump: ["side/walk2"], fall: ["side/walk4"],
+      windup: ["side/windup"], strike: ["side/strike"], recover: ["side/strike"], attack: ["side/strike"], hurt: ["side/hurt"], death: ["side/death"] },
+      fly ? { fly: seq("side/fly", 4) } : null),
+    minion: true, fly,
+  }, extra);
+  Object.assign(DS.ENEMIES, {
+    shardcrab: creature("shardcrab", false, { name: "Shardback Crab", ai: "shield", hp: 110, speed: 70, dmg: 15, reach: 85, windup: 0.7, cd: 1.7, w: 76, h: 62, shield: 0.25, poise: true }),
+    glasshart: creature("glasshart", false, { name: "Glass Hart", ai: "leaper", hp: 55, speed: 190, dmg: 13, reach: 260, windup: 0.45, cd: 1.6, w: 56, h: 88, leap: [560, -380], jumpy: true }),
+    geodebrute: creature("geodebrute", false, { name: "Geode Brute", ai: "walker", hp: 170, speed: 72, dmg: 20, reach: 100, windup: 0.8, cd: 1.9, w: 78, h: 96, lunge: 260, poise: true }),
+    stingmoth: creature("stingmoth", true, { name: "Sting Moth", ai: "caster", hp: 40, speed: 130, dmg: 9, reach: 480, keep: 230, windup: 0.6, cd: 2.2, w: 70, h: 58, orb: 260 }),
+    mawslug: creature("mawslug", false, { name: "Maw Slug", ai: "caster", hp: 75, speed: 45, dmg: 11, reach: 420, keep: 200, windup: 0.8, cd: 2.6, w: 96, h: 48, orb: 210, noBlink: true }),
+    stingslug: creature("stingslug", false, { name: "Winged Stingslug", ai: "walker", hp: 90, speed: 85, dmg: 14, reach: 150, windup: 0.6, cd: 1.5, w: 130, h: 70, lunge: 220 }),
+  });
   // the Sunken King's body, drawn huge behind the hall (src/render.js drawBack)
   DS.KING_BODY = { folder: "drowned/sunken-king-body", still: ["fnKingStill"], open: ["fnKingOpen"], roar: ["fnKingRoar"], dying: ["fnKingDying"] };
   DS.ENEMY_ORDER = Object.keys(DS.ENEMIES);
@@ -279,6 +296,14 @@
     "deadly-rose": ["thornling", "rosewretch", "handmaiden"], "seething-seraph": MINES, "rift-throne": ["mite", "swisp", "warden"],
     "magma-golem": MINES, "furnace-hydra": MINES, "cinder-colossus": MINES, "ashen-sovereign": MINES,
     "sunken-king": ["tidestalker", "wisp", "tideleech"],
+  };
+  // Robert's new creatures' homes (2026-12-02): the Jade Hollow (map 7, levels 61-70) and every maze level (9, 19, 29...).
+  // About half of each ambush there is theirs (src/world.js pool), and they join the wells' keepers (src/explore.js).
+  DS.LOCAL_FOES = function (n) {
+    const out = [];
+    if (n % DS.FINALE !== 0 && Math.floor(n / 10) % DS.MAP_BOSSES.length === 6) out.push("shardcrab", "glasshart", "geodebrute");
+    if (n % 10 === 8) out.push("stingmoth", "mawslug", "stingslug");
+    return out;
   };
   DS.nextBoss = function (n) { // the next map boss (level 5 or 10 of the map), whether it is built yet or not
     if (n > 0 && n % DS.FINALE === 0) return "sunken-king";

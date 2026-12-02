@@ -70,6 +70,12 @@
     const count = Math.max(1, Math.min(9, 2 + Math.floor(i * 0.6) + n) + (less || 0));
     const out = [];
     for (let j = 0; j < count; j++) out.push(tier === 0 && j % 2 === 0 && avail.includes("archer") ? "archer" : avail[r() * avail.length | 0]);
+    return local(out);
+  }
+  // where Robert's new creatures live (DS.LOCAL_FOES: the Jade Hollow, the mazes), about half of an ambush is theirs
+  function local(out) {
+    const own = DS.LOCAL_FOES(gen.n).filter((t) => DS.ENEMIES[t]);
+    if (own.length) for (let j = 0; j < out.length; j++) if (gen.r() < 0.55) out[j] = own[gen.r() * own.length | 0];
     return out;
   }
   function stretch() {
@@ -91,7 +97,7 @@
       at.push(behind ? x0 - 650 : x0 + 650 + r() * 500);
     }
     gen.i++; gen.x += SEG;
-    return { x: x0, foes, at };
+    return { x: x0, foes: local(foes), at };
   }
   // (flush: build the rest of a layered section too, before the boss's clearing goes on the end)
   function extend(toX, flush) {

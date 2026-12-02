@@ -106,6 +106,8 @@
     if (c >= 4) out.push(kinds[2]);
     if (c >= 5) out.push(kinds[1]);
     while (out.length < c) out.push(kinds[0]);
+    const own = DS.LOCAL_FOES(n); // Robert's new creatures keep the wells where they live too: every other keeper
+    if (own.length) for (let j = 1; j < out.length; j += 2) out[j] = own[r() * own.length | 0];
     for (const t of out) if (DS.ENEMIES[t]) DS.Sprites.loadSet(DS.ENEMIES[t].sprite);
     return { kinds: out.filter((t) => DS.ENEMIES[t]), foes: [], up: false, free: false };
   }
@@ -162,7 +164,7 @@
       E.wells.push({ x: wx, y: floorAt(wx), patch: q, charge: 0, lit: false, guard: keepers(n, qi, r) });
       item("oil", q.a + 90);                    // a drop of oil just inside the edge
       if (qi % 2 === 0) item("flare", q.a - 160); // a flare waiting before every other patch
-      const traps = c.maze ? Math.ceil(c.pts.length / 2.5) : 2 + (n >= 3 ? 1 : 0) + (n >= 7 ? 1 : 0);
+      const traps = 2 + (n >= 3 ? 1 : 0) + (n >= 7 ? 1 : 0);
       for (let k = 0; k < traps * 3 && E.traps.filter((t) => t.x > q.a && t.x < q.b).length < traps; k++) {
         const x = q.a + 150 + r() * (L - 250);
         if (Math.abs(x - wx) > 90) trap(x, n < 2 ? ["spikes", "snare"] : ["spikes", "snare", "rune"]);

@@ -277,6 +277,7 @@
       hp: d.hp, max: d.hp, chill: 0, freeze: 0, root: 0, kbT: 0, broken: 0, state: "move", st: 0, cd: rnd(0.4, 1.2), spawnT: d.dummy ? 0 : 0.5, jumpCd: 0, runT: 0, flash: 0,
       boss: d.boss ? { next: 0, phase: 1 } : null,
     };
+    if (d.fly && !d.boss) { e.fly = true; e.homeY = e.y - 70; } // a flier (the Sting Moth) hovers
     G.foes.push(e);
     if (!d.dummy) G.fx.push({ kind: "portal", x: e.x, y: e.y, t: 0, life: 0.7 });
     return e;
@@ -338,7 +339,7 @@
         else if (adx > 120) want = Math.sign(dx); else if (e.cd > 0) want = -Math.sign(dx) * 0.5;
       } else if (d.ai === "archer" || d.ai === "caster") {
         if (adx < d.keep * 0.6) want = -Math.sign(dx); else if (adx > d.keep * 1.2) want = Math.sign(dx);
-        if (d.ai === "caster" && adx < 130 && e.cd < d.cd - 0.8 && !e.blinkCd) blink(e);
+        if (d.ai === "caster" && !d.fly && !d.noBlink && adx < 130 && e.cd < d.cd - 0.8 && !e.blinkCd) blink(e);
         if (adx < d.reach && canSee(e, p) && e.cd <= 0) begin(e);
         if (e.hitWall && want) want = 0;
       } else if (d.ai === "boss") want = DS.Boss.think(e, dx, adx, dy);
@@ -367,6 +368,11 @@
     if (busy || e.root > 0) e.vx *= 0.8;
     if (e.state === "windup" || e.state === "recover" || e.state === "hurt") e.vx *= e.onGround ? 0.85 : 1;
     if (d.ai === "boss") DS.Boss.frame(e, dt); // a boss's every-frame steering (the fliers hold their height)
+    if (e.fly && !d.boss) { // a flier hovers about the knight's chest when it sees him (in reach of his blade), else bobs where it was
+      const aim = (target ? p.y - 40 : e.homeY) + Math.sin(G.t * 2.2 + e.x * 0.01) * 16;
+      e.vy += clamp((aim - e.y) * 4 - e.vy, -900 * dt, 900 * dt);
+      if (busy || e.root > 0) e.vy *= 0.8;
+    }
     if (!e.fly) e.vy = Math.min(P.maxFall, e.vy + P.gravity * dt);
     e.dropT = Math.max(0, (e.dropT || 0) - dt);
     const air = !e.onGround, fallV = e.vy;
