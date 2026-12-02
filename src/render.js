@@ -330,6 +330,9 @@
       ctx.strokeStyle = "#c8b48a"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(8, 0); ctx.stroke();
       ctx.fillStyle = "#7ff0e0"; ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(3, -4); ctx.lineTo(3, 4); ctx.fill();
       ctx.restore();
+    } else if (s.kind === "orb" && s.fx) { // a spat glob of venom (Robert's art), flying head first
+      glowDot(s.x, s.y, 20, "150,255,80", 0.45);
+      S.drawFx(ctx, s.fx, s.x, s.y, { rot: ang, ax: 0.75 });
     } else if (s.kind === "orb") {
       glowDot(s.x, s.y, 22, s.c || "120,255,200", 0.55);
       ctx.fillStyle = s.c === "255,140,50" ? "#ffe9a0" : s.c ? "#ffe0ff" : "#d8fff4"; ctx.beginPath(); ctx.arc(s.x, s.y, 6, 0, TAU); ctx.fill();

@@ -408,7 +408,8 @@
       const vy = (ty - sy) / tt - 0.5 * g * tt;
       G.shots.push({ team: "f", kind: "arrow", x: sx, y: sy, vx: e.dir * d.shot, vy: clamp(vy, -500, 500), g, r: 8, dmg: d.dmg, life: 2, src: e, by: d.name });
     } else if (d.ai === "caster") {
-      G.shots.push({ team: "f", kind: "orb", x: e.x + e.dir * 26, y: e.y - e.h * 0.75, vx: e.dir * d.orb, vy: -60, r: 12, dmg: d.dmg, life: 4.5, homing: 2.4, speed: d.orb, src: e, by: d.name });
+      const m = d.mouth || [26, 0.75]; // where the shot leaves it (the Sting Moth's stinger, the Maw Slug's mouth)
+      G.shots.push({ team: "f", kind: "orb", x: e.x + e.dir * m[0], y: e.y - e.h * m[1], vx: e.dir * d.orb, vy: d.shotFx ? 0 : -60, r: 12, dmg: d.dmg, life: 4.5, homing: 2.4, speed: d.orb, src: e, by: d.name, fx: d.shotFx });
     } else if (d.ai === "boss") DS.Boss.strike(e);
   }
   function strikeTick(e, dt) {
