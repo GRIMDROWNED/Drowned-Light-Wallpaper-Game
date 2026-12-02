@@ -4,7 +4,7 @@
    a frame without one gets its feet guessed from its lowest opaque pixels (src/sprites.js). */
 "use strict";
 (function (DS) {
-  DS.VERSION = "0.18.0";
+  DS.VERSION = "0.18.1";
   // Tester tools (Robert 2026-11-24): the pause menu's spawn/testing rows and the ?level= jump only work once the tester
   // code has been entered on this device (Pause -> Tester code), so friends play the game as intended. Not real security:
   // it only keeps the cheats out of the way. Stored as dl-side-tester; src/ui.js unlocks and locks it.
@@ -261,17 +261,17 @@
      before the blow, a lunge, a flinch and a fall. The tall sheet's three live in the Jade Hollow (levels 61-70), the wide
      sheet's in every maze level (9, 19, 29...): DS.LOCAL_FOES. fly: hovers at the knight's height (src/game.js). */
   const creature = (type, fly, extra) => Object.assign({
-    sprite: Object.assign({ folder: "drowned/" + type, idle: ["right"], run: seq("side/walk", 4), jump: ["side/walk2"], fall: ["side/walk4"],
+    sprite: Object.assign({ folder: "drowned/" + type, idle: ["right"], run: seq("side/walk", 4), jump: [type === "glasshart" ? "side/strike" : "side/walk2"], fall: [type === "glasshart" ? "side/strike" : "side/walk4"],
       windup: ["side/windup"], strike: ["side/strike"], recover: ["side/strike"], attack: ["side/strike"], hurt: ["side/hurt"], death: ["side/death"] },
       fly ? { fly: seq("side/fly", 4) } : null),
     minion: true, fly,
   }, extra);
   Object.assign(DS.ENEMIES, {
-    shardcrab: creature("shardcrab", false, { name: "Shardback Crab", ai: "shield", hp: 110, speed: 70, dmg: 15, reach: 85, windup: 0.7, cd: 1.7, w: 76, h: 62, shield: 0.25, poise: true }),
+    shardcrab: creature("shardcrab", false, { sprite: Object.assign(creature("shardcrab").sprite, { block: ["side/block"] }), name: "Shardback Crab", ai: "shield", hp: 110, speed: 70, dmg: 15, reach: 85, windup: 0.7, cd: 1.7, w: 76, h: 62, shield: 0.25, poise: true }),
     glasshart: creature("glasshart", false, { name: "Glass Hart", ai: "leaper", hp: 55, speed: 190, dmg: 13, reach: 260, windup: 0.45, cd: 1.6, w: 56, h: 88, leap: [560, -380], jumpy: true }),
     geodebrute: creature("geodebrute", false, { name: "Geode Brute", ai: "walker", hp: 170, speed: 72, dmg: 20, reach: 100, windup: 0.8, cd: 1.9, w: 78, h: 96, lunge: 260, poise: true }),
-    stingmoth: creature("stingmoth", true, { name: "Sting Moth", ai: "caster", hp: 40, speed: 130, dmg: 9, reach: 480, keep: 230, windup: 0.6, cd: 2.2, w: 70, h: 58, orb: 260 }),
-    mawslug: creature("mawslug", false, { name: "Maw Slug", ai: "caster", hp: 75, speed: 45, dmg: 11, reach: 420, keep: 200, windup: 0.8, cd: 2.6, w: 96, h: 48, orb: 210, noBlink: true }),
+    stingmoth: creature("stingmoth", true, { name: "Sting Moth", ai: "caster", hp: 40, speed: 130, dmg: 9, reach: 480, keep: 230, windup: 0.6, cd: 2.2, w: 70, h: 58, orb: 260, shotFx: "mothGlob", mouth: [58, 0.88] }),
+    mawslug: creature("mawslug", false, { name: "Maw Slug", ai: "caster", hp: 75, speed: 45, dmg: 11, reach: 420, keep: 200, windup: 0.8, cd: 2.6, w: 96, h: 48, orb: 210, noBlink: true, shotFx: "slugGlob", mouth: [46, 0.6] }),
     stingslug: creature("stingslug", false, { name: "Winged Stingslug", ai: "walker", hp: 90, speed: 85, dmg: 14, reach: 150, windup: 0.6, cd: 1.5, w: 130, h: 70, lunge: 220 }),
   });
   // the Sunken King's body, drawn huge behind the hall (src/render.js drawBack)
