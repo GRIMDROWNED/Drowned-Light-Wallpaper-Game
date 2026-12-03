@@ -68,9 +68,37 @@ def pieces(path, want=None):
         if want is None or len(spans) >= want: break
         spans = runs(rgba[..., 3], gap=gap)
     for x0, x1 in spans:
-        sub = rgba[:, x0:x1]; rows = np.where((sub[..., 3] > 0).sum(1) > 0)[0]
-        out.append(sub[rows[0]:rows[-1] + 1])
+        sub = rgba[:, x0:x1]
+        parts = blobs(sub) if want is not None and len(spans) < want else [sub]  # still short: two pieces overlap side by side
+        if len(parts) > 1: spans = spans + [None] * (len(parts) - 1)
+        for sub in parts:
+            rows = np.where((sub[..., 3] > 0).sum(1) > 0)[0]; cols = np.where((sub[..., 3] > 0).sum(0) > 0)[0]
+            out.append(sub[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1])
     return out
+
+
+def blobs(sub, big=0.08):
+    """Split a span into its separate shapes (the Abyss roots hang over the crystals' left edge): label connected pixels,
+    keep the big shapes as pieces, give each crumb to the nearest piece, order them left to right."""
+    on = sub[..., 3] > 0; h, w = on.shape; lab = np.zeros((h, w), int); n = 0; sizes = [0]
+    for y, x in zip(*np.nonzero(on)):
+        if lab[y, x]: continue
+        n += 1; lab[y, x] = n; st = [(y, x)]; c = 0
+        while st:
+            cy, cx = st.pop(); c += 1
+            for yy in (cy - 1, cy, cy + 1):
+                for xx in (cx - 1, cx, cx + 1):
+                    if 0 <= yy < h and 0 <= xx < w and on[yy, xx] and not lab[yy, xx]: lab[yy, xx] = n; st.append((yy, xx))
+        sizes.append(c)
+    keep = [i for i in range(1, n + 1) if sizes[i] >= big * max(sizes)]
+    if len(keep) < 2: return [sub]
+    cen = {i: np.argwhere(lab == i).mean(0) for i in range(1, n + 1)}
+    owner = {i: (i if i in keep else min(keep, key=lambda k: ((cen[k] - cen[i]) ** 2).sum())) for i in range(1, n + 1)}
+    keep.sort(key=lambda k: np.argwhere(lab == k)[:, 1].min())
+    res = []
+    for k in keep:
+        m = np.isin(lab, [i for i in owner if owner[i] == k]); piece = sub.copy(); piece[~m] = 0; res.append(piece)
+    return res
 
 
 def tile(path, size, dim=1.0):
