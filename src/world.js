@@ -541,7 +541,8 @@ function reeds(){
       if (T.sky) T.skyImg = img(`assets/scenery/${themeName}/sky.png`);
       if (T.far) T.farImg = img(`assets/scenery/${themeName}/far.png`);
       const ca = (DS.CAVEART || {})[themeName]; // Robert's cave art for the layered levels (tools/cut_caves.py)
-      if (ca) { const d = `assets/scenery/${themeName}/cave/`; T.cave = { wall: img(d + "wall.png"), earth: img(d + "earth.png"), roof: ca.roof && img(d + "roof.png"), top: ca.top && img(d + "top.png"), topSurf: ca.top ? ca.top[2] : 0, atlas: ca.atlas && img(d + "atlas.png"), r: ca.atlas || {} }; } // (a map can have only some of its pictures yet: the rest stays code-drawn)
+      if (ca) { const d = `assets/scenery/${themeName}/cave/`; T.cave = { wall: img(d + "wall.png"), earth: img(d + "earth.png"), roof: ca.roof && img(d + "roof.png"), top: ca.top && img(d + "top.png"), topSurf: ca.top ? ca.top[2] : 0, atlas: ca.atlas && img(d + "atlas.png"), r: ca.atlas || {} };
+        if (ca.blink) T.cave.blinks = Array.from({ length: ca.blink }, (_, k) => { const b = `-b${k}.png`; return { wall: img(d + "wall" + b), earth: img(d + "earth" + b), roof: ca.roof && img(d + "roof" + b), top: ca.top && img(d + "top" + b), atlas: ca.atlas && img(d + "atlas" + b) }; }); } // the Jade Hollow's eyes: the same pictures with a third of the eyes shut // (a map can have only some of its pictures yet: the rest stays code-drawn)
       const r = rng(themeName.length * 131 + 7);
       for (const row of T.rows) {
         row.list = []; let x = 0;
@@ -674,7 +675,18 @@ function reeds(){
   // roots hanging from the cave roofs (src/rooms.js)
   // the map's cave pictures once they have all loaded (else the code rock)
   const ready = (i) => i && i.complete && i.naturalWidth;
-  function caveArt() { const c = T.cave; return c && ready(c.wall) && ready(c.earth) && (!c.roof || ready(c.roof)) && (!c.top || ready(c.top)) && (!c.atlas || ready(c.atlas)) ? c : null; }
+  const loaded = (c) => ready(c.wall) && ready(c.earth) && (!c.roof || ready(c.roof)) && (!c.top || ready(c.top)) && (!c.atlas || ready(c.atlas));
+  function caveArt() { const c = T.cave; return c && loaded(c) ? blink(c) : null; }
+  // the eyes in the Jade Hollow's caves blink (Robert 2026-12-03): every ~7 s each third of them shuts for a moment, a third at a time
+  function blink(c) {
+    if (!c.blinks) return c;
+    const t = performance.now() / 1000;
+    for (let k = 0; k < c.blinks.length; k++) {
+      if ((t + k * 2.3) % 6.9 >= 0.16) continue;
+      const b = c.blinks[k]; return loaded(b) ? Object.assign({}, c, b) : c;
+    }
+    return c;
+  }
   function prop(g, cv, k, x, y, anchor, flip) { // a piece of the cave atlas: anchor "top" hangs from y, "bottom" stands on it
     const r = cv.r[k]; if (!r) return;
     const dx = Math.round(x - r[2] / 2), dy = anchor === "top" ? y : y - r[3];

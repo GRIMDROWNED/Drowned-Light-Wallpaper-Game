@@ -24,7 +24,46 @@ RUBBLE_H = 150  # a fork's rubble wall is 300 world units tall
 PROP_H = 34     # the tallest cave prop
 
 
-PURPLE = {"spires"}  # maps drawn in purple/magenta: key only the flat backdrop and keep their colours (no pink clean-up)
+PURPLE = {"spires"}
+# The Jade Hollow's eyes (Robert 2026-12-03: "make the eyes blink"): boxes [x, y, w, h] in his source pictures
+# (found by tools' pupil search, checked by eye; the dim ones in the earth marked by hand). Each blink frame shuts every
+# BLINKS-th eye: a lid of the flesh round it with a dark lash line across.
+EYES = {"jade": {
+    "cave-wall.png": [[1094, 128, 28, 25], [696, 263, 16, 12], [326, 454, 23, 20], [1058, 599, 20, 18], [255, 995, 27, 20], [850, 1167, 16, 15]],
+    "earth.png": [[639, 274, 25, 45], [745, 456, 20, 18], [558, 823, 24, 34], [956, 376, 19, 13], [143, 1034, 15, 10], [77, 172, 22, 16], [1049, 280, 22, 16], [351, 542, 22, 16], [1117, 704, 22, 16], [795, 1182, 22, 16], [195, 1182, 30, 20]],
+    "cave-roof.png": [[1999, 176, 56, 28], [1002, 177, 49, 26], [270, 197, 49, 29], [1207, 288, 40, 27], [627, 308, 25, 26]],
+    "ground-top.png": [[909, 357, 32, 20], [1975, 360, 31, 20], [1339, 364, 27, 22], [98, 368, 33, 23], [1904, 373, 32, 20]],
+    "trapdoor.png": [[258, 273, 19, 19], [859, 276, 22, 18], [925, 296, 22, 17], [1375, 332, 21, 15], [1848, 576, 19, 18]],
+    "rubble.png": [[587, 158, 31, 31], [1208, 225, 45, 43], [1501, 586, 20, 20], [282, 610, 37, 48], [1262, 643, 33, 25], [1079, 707, 23, 29], [1104, 481, 13, 12]],
+    "cave-props.png": [[716, 290, 23, 27], [632, 338, 26, 47], [587, 448, 20, 21]]}}
+BLINKS = 3
+BLINK = None  # which blink frame is being cut (None: eyes open)
+
+
+def openimg(path):
+    im = Image.open(path)
+    boxes = EYES.get(os.path.basename(os.path.dirname(path)), {}).get(os.path.basename(path))
+    if BLINK is None or not boxes: return im
+    a = np.asarray(im.convert("RGB")).astype(float)
+    H, W = a.shape[:2]
+    for i, (x, y, w, h) in enumerate(boxes):
+        if i % BLINKS != BLINK: continue
+        x0, y0, x1, y1 = x - 2, y - 2, x + w + 2, y + h + 2
+        p = max(4, h // 3)
+        ring = a[max(0, y0 - p):min(H, y1 + p), max(0, x0 - p):min(W, x1 + p)].reshape(-1, 3)
+        lum = ring.mean(1); bg = (ring[:, 0] > 200) & (ring[:, 2] > 200) & (ring[:, 1] < 80)
+        keep = ring[~bg & (lum > 25) & (lum < 140)]
+        lid = np.median(keep, 0) if len(keep) else np.array([70, 25, 35.0])
+        cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
+        yy, xx = np.mgrid[max(0, y0):min(H, y1), max(0, x0):min(W, x1)]
+        inside = ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2 <= 1
+        sub = a[yy, xx]; isbg = (sub[..., 0] > 200) & (sub[..., 2] > 200) & (sub[..., 1] < 80)
+        m = inside & ~isbg
+        shade = np.where(yy < cy, 1.15, 0.8)[..., None]
+        line = np.abs(yy - cy) <= max(1, h // 10)
+        col = np.where(line[..., None], lid * 0.35, np.clip(lid * shade, 0, 255))
+        a[yy[m], xx[m]] = col[m]
+    return Image.fromarray(a.astype(np.uint8))  # maps drawn in purple/magenta: key only the flat backdrop and keep their colours (no pink clean-up)
 soft = False
 
 
@@ -68,7 +107,7 @@ def shrink(rgba, scale):
 
 
 def pieces(path, want=None):
-    rgba = key(Image.open(path))
+    rgba = key(openimg(path))
     out = []
     spans = runs(rgba[..., 3])
     for gap in (12, 6, 3, 1):  # pieces drawn nearly touching (a drip almost reaching the next one): split on narrower gaps
@@ -109,7 +148,7 @@ def blobs(sub, big=0.08):
 
 
 def tile(path, size, dim=1.0):
-    im = Image.open(path).convert("RGB").resize((size, size), Image.BOX)
+    im = openimg(path).convert("RGB").resize((size, size), Image.BOX)
     if dim != 1.0: im = Image.fromarray((np.asarray(im).astype(float) * dim).astype(np.uint8))
     return im.quantize(colors=32, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE).convert("RGB")
 
@@ -124,31 +163,28 @@ def pack(items):
     return atlas, rects
 
 
-data = {}
-for mp in MAPS:
-    soft = mp in PURPLE
+def cut_map(mp, sfx=""):
     src, out = os.path.join(SRC, mp), os.path.join(ROOT, "assets", "scenery", mp, "cave")
-    if not os.path.exists(os.path.join(src, "cave-wall.png")): continue  # not drawn yet: that map keeps the code rock
     os.makedirs(out, exist_ok=True)
-    tile(os.path.join(src, "cave-wall.png"), TILE).save(os.path.join(out, "wall.png"))
-    tile(os.path.join(src, "earth.png"), TILE).save(os.path.join(out, "earth.png"))
+    tile(os.path.join(src, "cave-wall.png"), TILE).save(os.path.join(out, "wall" + sfx + ".png"))
+    tile(os.path.join(src, "earth.png"), TILE).save(os.path.join(out, "earth" + sfx + ".png"))
     has = lambda f: os.path.exists(os.path.join(src, f))
-    data[mp] = {"tile": TILE}
+    data[mp] = {"tile": TILE} if not sfx else dict(data[mp])
     if has("cave-roof.png"):  # (each picture is used as soon as it's back; the rest stays code-drawn)
-        roof = key(Image.open(os.path.join(src, "cave-roof.png")))
+        roof = key(openimg(os.path.join(src, "cave-roof.png")))
         rows = np.where((roof[..., 3] > 0).sum(1) > 0)[0]; roof = roof[rows[0]:rows[-1] + 1]
         rim = shrink(roof, ROOF_H / roof.shape[0])
         # keep the full strip width (a tile) even if its ends were trimmed
         strip = Image.new("RGBA", (round(roof.shape[1] * ROOF_H / roof.shape[0]), ROOF_H), (0, 0, 0, 0)); strip.paste(rim, (0, 0))
-        strip.save(os.path.join(out, "roof.png")); data[mp]["roof"] = list(strip.size)
+        strip.save(os.path.join(out, "roof" + sfx + ".png")); data[mp]["roof"] = list(strip.size)
     if has("ground-top.png"):  # C7: the ground's top edge, laid over the earth along every open surface (2026-12-03)
-        top = key(Image.open(os.path.join(src, "ground-top.png")))
+        top = key(openimg(os.path.join(src, "ground-top.png")))
         on = top[..., 3] > 0; rows = np.where(on.sum(1) > 0)[0]; top = top[rows[0]:rows[-1] + 1]; on = on[rows[0]:rows[-1] + 1]
         surf = int(np.argmax(on.sum(1) > on.shape[1] * 0.9))  # the walking line: the first row the strip runs nearly all the way across
         s = TOP_H / (on.shape[0] - surf)
         im = shrink(top, s)
         data[mp]["top"] = [im.width, im.height, round(surf * s)]
-        im.save(os.path.join(out, "top.png"))
+        im.save(os.path.join(out, "top" + sfx + ".png"))
     items = []
     if has("trapdoor.png"):
         trap = pieces(os.path.join(src, "trapdoor.png"), 2)
@@ -169,8 +205,21 @@ for mp in MAPS:
     rects = {}
     if items:
         atlas, rects = pack(items)
-        atlas.save(os.path.join(out, "atlas.png")); data[mp]["atlas"] = rects
-    print(mp, {k: v[2:] for k, v in rects.items()}, "roof", data[mp].get("roof"))
+        atlas.save(os.path.join(out, "atlas" + sfx + ".png")); data[mp]["atlas"] = rects
+    return data[mp] if sfx else print(mp, {k: v[2:] for k, v in rects.items()}, "roof", data[mp].get("roof"))
+
+
+data = {}
+for mp in MAPS:
+    if not os.path.exists(os.path.join(SRC, mp, "cave-wall.png")): continue  # not drawn yet: that map keeps the code rock
+    soft, BLINK = mp in PURPLE, None
+    cut_map(mp)
+    if mp in EYES:  # the same pictures again with a third of the eyes shut each: the game flicks to one for a blink
+        base = json.dumps(data[mp].get("atlas"))
+        for BLINK in range(BLINKS):
+            got = cut_map(mp, "-b%d" % BLINK)
+            if json.dumps(got.get("atlas")) != base: raise SystemExit(mp + ": a blink frame cut to other sizes")
+        BLINK = None; data[mp]["blink"] = BLINKS
 
 with open(os.path.join(ROOT, "src", "caveart.js"), "w") as f:
     f.write("/* Cave art for the layered levels, cut by tools/cut_caves.py from Robert's pictures: atlas rects [x, y, w, h]. */\n")
