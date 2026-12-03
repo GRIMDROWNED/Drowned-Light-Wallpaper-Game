@@ -59,10 +59,14 @@ def shrink(rgba, scale):
     return res.crop(res.getbbox())
 
 
-def pieces(path):
+def pieces(path, want=None):
     rgba = key(Image.open(path))
     out = []
-    for x0, x1 in runs(rgba[..., 3]):
+    spans = runs(rgba[..., 3])
+    for gap in (12, 6, 3, 1):  # pieces drawn nearly touching (a drip almost reaching the next one): split on narrower gaps
+        if want is None or len(spans) >= want: break
+        spans = runs(rgba[..., 3], gap=gap)
+    for x0, x1 in spans:
         sub = rgba[:, x0:x1]; rows = np.where((sub[..., 3] > 0).sum(1) > 0)[0]
         out.append(sub[rows[0]:rows[-1] + 1])
     return out
@@ -102,17 +106,17 @@ for mp in MAPS:
         strip.save(os.path.join(out, "roof.png")); data[mp]["roof"] = list(strip.size)
     items = []
     if has("trapdoor.png"):
-        trap = pieces(os.path.join(src, "trapdoor.png"))
+        trap = pieces(os.path.join(src, "trapdoor.png"), 2)
         if len(trap) != 2: raise SystemExit(f"trapdoor: {len(trap)} pieces")
         s = TRAP_W / trap[0].shape[1]
         items += [("trap", shrink(trap[0], s)), ("trapOpen", shrink(trap[1], s))]
     if has("rubble.png"):
-        rub = pieces(os.path.join(src, "rubble.png"))
+        rub = pieces(os.path.join(src, "rubble.png"), 2)
         if len(rub) != 2: raise SystemExit(f"rubble: {len(rub)} pieces")
         s = RUBBLE_H / max(r.shape[0] for r in rub)
         items += [("rubble1", shrink(rub[0], s)), ("rubble2", shrink(rub[1], s))]
     if has("cave-props.png"):
-        props = pieces(os.path.join(src, "cave-props.png"))
+        props = pieces(os.path.join(src, "cave-props.png"), 8)
         if len(props) != 8: raise SystemExit(f"cave-props: {len(props)} pieces")
         s = PROP_H / max(p.shape[0] for p in props)
         names = ["hang1", "hang2", "hang3", "stand1", "stand2", "stand3", "stand4", "stand5"]
