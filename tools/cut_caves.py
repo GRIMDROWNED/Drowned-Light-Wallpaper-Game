@@ -35,7 +35,8 @@ EYES = {"jade": {
     "ground-top.png": [[909, 357, 32, 20], [1975, 360, 31, 20], [1339, 364, 27, 22], [98, 368, 33, 23], [1904, 373, 32, 20]],
     "trapdoor.png": [[258, 273, 19, 19], [859, 276, 22, 18], [925, 296, 22, 17], [1375, 332, 21, 15], [1848, 576, 19, 18]],
     "rubble.png": [[587, 158, 31, 31], [1208, 225, 45, 43], [1501, 586, 20, 20], [282, 610, 37, 48], [1262, 643, 33, 25], [1079, 707, 23, 29], [1104, 481, 13, 12]],
-    "cave-props.png": [[716, 290, 23, 27], [632, 338, 26, 47], [587, 448, 20, 21]]}}
+    "cave-props.png": [[716, 290, 23, 27], [632, 338, 26, 47], [587, 448, 20, 21]]},
+    "abyss": {"cave-props.png": [[568, 310, 14, 12], [581, 342, 17, 14], [625, 348, 16, 13]]}}  # the red eyes in the hanging roots (Robert 2026-12-03: all the new art's eyes)
 BLINKS = 3
 BLINK = None  # which blink frame is being cut (None: eyes open)
 
@@ -219,7 +220,14 @@ for mp in MAPS:
         for BLINK in range(BLINKS):
             got = cut_map(mp, "-b%d" % BLINK)
             if json.dumps(got.get("atlas")) != base: raise SystemExit(mp + ": a blink frame cut to other sizes")
-        BLINK = None; data[mp]["blink"] = BLINKS
+        BLINK = None; out, kept = os.path.join(ROOT, "assets", "scenery", mp, "cave"), []
+        for n in ["wall", "earth", "roof", "top", "atlas"]:  # keep only the pictures that have eyes in them
+            if not os.path.exists(os.path.join(out, n + ".png")): continue
+            same = all(open(os.path.join(out, "%s-b%d.png" % (n, k)), "rb").read() == open(os.path.join(out, n + ".png"), "rb").read() for k in range(BLINKS))
+            if same:
+                for k in range(BLINKS): os.remove(os.path.join(out, "%s-b%d.png" % (n, k)))
+            else: kept.append(n)
+        data[mp]["blink"] = [BLINKS, kept]
 
 with open(os.path.join(ROOT, "src", "caveart.js"), "w") as f:
     f.write("/* Cave art for the layered levels, cut by tools/cut_caves.py from Robert's pictures: atlas rects [x, y, w, h]. */\n")
