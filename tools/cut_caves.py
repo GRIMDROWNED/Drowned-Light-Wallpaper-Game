@@ -24,9 +24,16 @@ RUBBLE_H = 150  # a fork's rubble wall is 300 world units tall
 PROP_H = 34     # the tallest cave prop
 
 
+PURPLE = {"spires"}  # maps drawn in purple/magenta: key only the flat backdrop and keep their colours (no pink clean-up)
+soft = False
+
+
 def key(im):
     a = np.asarray(im.convert("RGB")).astype(int)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    if soft:
+        mag = (g < 45) & (r > 205) & (b > 205)
+        return np.dstack([a.astype(np.uint8), np.where(mag, 0, 255).astype(np.uint8)])
     mag = (r > 150) & (b > 150) & (g < 110) & (abs(r - b) < 90)
     spill = (r > g + 40) & (b > g + 40) & ~mag
     a[spill, 0] = np.minimum(r[spill], g[spill] + 30); a[spill, 2] = np.minimum(b[spill], g[spill] + 30)
@@ -52,7 +59,7 @@ def shrink(rgba, scale):
     pm = Image.fromarray(np.dstack([arr[..., :3] * al, arr[..., 3:]]).astype(np.uint8), "RGBA").resize((nw, nh), Image.BOX)
     p = np.asarray(pm).astype(float); A = p[..., 3:4] / 255
     rgb = np.where(A > 0, p[..., :3] / np.maximum(A, 1e-6), 0)
-    pink = (rgb[..., 0] - rgb[..., 1] > 14) & (rgb[..., 2] - rgb[..., 1] > 14)
+    pink = (rgb[..., 0] - rgb[..., 1] > 14) & (rgb[..., 2] - rgb[..., 1] > 14) & (not soft)
     m = rgb[..., 1][pink]; rgb[pink] = np.stack([m * 1.05, m, m * 0.85], -1)
     out = Image.fromarray(np.dstack([np.clip(rgb, 0, 255), np.where(p[..., 3] > 110, 255, 0)]).astype(np.uint8), "RGBA")
     q = out.convert("RGB").quantize(colors=40, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE).convert("RGB")
@@ -119,6 +126,7 @@ def pack(items):
 
 data = {}
 for mp in MAPS:
+    soft = mp in PURPLE
     src, out = os.path.join(SRC, mp), os.path.join(ROOT, "assets", "scenery", mp, "cave")
     if not os.path.exists(os.path.join(src, "cave-wall.png")): continue  # not drawn yet: that map keeps the code rock
     os.makedirs(out, exist_ok=True)
