@@ -90,31 +90,38 @@ for mp in MAPS:
     if not os.path.exists(os.path.join(src, "cave-wall.png")): continue  # not drawn yet: that map keeps the code rock
     os.makedirs(out, exist_ok=True)
     tile(os.path.join(src, "cave-wall.png"), TILE).save(os.path.join(out, "wall.png"))
-    tile(os.path.join(src, "earth.png"), TILE, 0.7).save(os.path.join(out, "earth.png"))  # (a little darker: it sits under the darker grass strip)
-    roof = key(Image.open(os.path.join(src, "cave-roof.png")))
-    rows = np.where((roof[..., 3] > 0).sum(1) > 0)[0]; roof = roof[rows[0]:rows[-1] + 1]
-    rim = shrink(roof, ROOF_H / roof.shape[0])
-    # keep the full strip width (a tile) even if its ends were trimmed
-    strip = Image.new("RGBA", (round(roof.shape[1] * ROOF_H / roof.shape[0]), ROOF_H), (0, 0, 0, 0)); strip.paste(rim, (0, 0))
-    strip.save(os.path.join(out, "roof.png"))
+    tile(os.path.join(src, "earth.png"), TILE).save(os.path.join(out, "earth.png"))
+    has = lambda f: os.path.exists(os.path.join(src, f))
+    data[mp] = {"tile": TILE}
+    if has("cave-roof.png"):  # (each picture is used as soon as it's back; the rest stays code-drawn)
+        roof = key(Image.open(os.path.join(src, "cave-roof.png")))
+        rows = np.where((roof[..., 3] > 0).sum(1) > 0)[0]; roof = roof[rows[0]:rows[-1] + 1]
+        rim = shrink(roof, ROOF_H / roof.shape[0])
+        # keep the full strip width (a tile) even if its ends were trimmed
+        strip = Image.new("RGBA", (round(roof.shape[1] * ROOF_H / roof.shape[0]), ROOF_H), (0, 0, 0, 0)); strip.paste(rim, (0, 0))
+        strip.save(os.path.join(out, "roof.png")); data[mp]["roof"] = list(strip.size)
     items = []
-    trap = pieces(os.path.join(src, "trapdoor.png"))
-    if len(trap) != 2: raise SystemExit(f"trapdoor: {len(trap)} pieces")
-    s = TRAP_W / trap[0].shape[1]
-    items += [("trap", shrink(trap[0], s)), ("trapOpen", shrink(trap[1], s))]
-    rub = pieces(os.path.join(src, "rubble.png"))
-    if len(rub) != 2: raise SystemExit(f"rubble: {len(rub)} pieces")
-    s = RUBBLE_H / max(r.shape[0] for r in rub)
-    items += [("rubble1", shrink(rub[0], s)), ("rubble2", shrink(rub[1], s))]
-    props = pieces(os.path.join(src, "cave-props.png"))
-    if len(props) != 8: raise SystemExit(f"cave-props: {len(props)} pieces")
-    s = PROP_H / max(p.shape[0] for p in props)
-    names = ["hang1", "hang2", "hang3", "stand1", "stand2", "stand3", "stand4", "stand5"]
-    items += [(n, shrink(p, s)) for n, p in zip(names, props)]
-    atlas, rects = pack(items)
-    atlas.save(os.path.join(out, "atlas.png"))
-    data[mp] = {"atlas": rects, "tile": TILE, "roof": list(strip.size)}
-    print(mp, {k: v[2:] for k, v in rects.items()}, "roof", strip.size)
+    if has("trapdoor.png"):
+        trap = pieces(os.path.join(src, "trapdoor.png"))
+        if len(trap) != 2: raise SystemExit(f"trapdoor: {len(trap)} pieces")
+        s = TRAP_W / trap[0].shape[1]
+        items += [("trap", shrink(trap[0], s)), ("trapOpen", shrink(trap[1], s))]
+    if has("rubble.png"):
+        rub = pieces(os.path.join(src, "rubble.png"))
+        if len(rub) != 2: raise SystemExit(f"rubble: {len(rub)} pieces")
+        s = RUBBLE_H / max(r.shape[0] for r in rub)
+        items += [("rubble1", shrink(rub[0], s)), ("rubble2", shrink(rub[1], s))]
+    if has("cave-props.png"):
+        props = pieces(os.path.join(src, "cave-props.png"))
+        if len(props) != 8: raise SystemExit(f"cave-props: {len(props)} pieces")
+        s = PROP_H / max(p.shape[0] for p in props)
+        names = ["hang1", "hang2", "hang3", "stand1", "stand2", "stand3", "stand4", "stand5"]
+        items += [(n, shrink(p, s)) for n, p in zip(names, props)]
+    rects = {}
+    if items:
+        atlas, rects = pack(items)
+        atlas.save(os.path.join(out, "atlas.png")); data[mp]["atlas"] = rects
+    print(mp, {k: v[2:] for k, v in rects.items()}, "roof", data[mp].get("roof"))
 
 with open(os.path.join(ROOT, "src", "caveart.js"), "w") as f:
     f.write("/* Cave art for the layered levels, cut by tools/cut_caves.py from Robert's pictures: atlas rects [x, y, w, h]. */\n")

@@ -541,7 +541,7 @@ function reeds(){
       if (T.sky) T.skyImg = img(`assets/scenery/${themeName}/sky.png`);
       if (T.far) T.farImg = img(`assets/scenery/${themeName}/far.png`);
       const ca = (DS.CAVEART || {})[themeName]; // Robert's cave art for the layered levels (tools/cut_caves.py)
-      if (ca) { const d = `assets/scenery/${themeName}/cave/`; T.cave = { wall: img(d + "wall.png"), earth: img(d + "earth.png"), roof: img(d + "roof.png"), atlas: img(d + "atlas.png"), r: ca.atlas }; }
+      if (ca) { const d = `assets/scenery/${themeName}/cave/`; T.cave = { wall: img(d + "wall.png"), earth: img(d + "earth.png"), roof: ca.roof && img(d + "roof.png"), atlas: ca.atlas && img(d + "atlas.png"), r: ca.atlas || {} }; } // (a map can have only some of its pictures yet: the rest stays code-drawn)
       const r = rng(themeName.length * 131 + 7);
       for (const row of T.rows) {
         row.list = []; let x = 0;
@@ -674,7 +674,7 @@ function reeds(){
   // roots hanging from the cave roofs (src/rooms.js)
   // the map's cave pictures once they have all loaded (else the code rock)
   const ready = (i) => i && i.complete && i.naturalWidth;
-  function caveArt() { const c = T.cave; return c && ready(c.wall) && ready(c.earth) && ready(c.roof) && ready(c.atlas) ? c : null; }
+  function caveArt() { const c = T.cave; return c && ready(c.wall) && ready(c.earth) && (!c.roof || ready(c.roof)) && (!c.atlas || ready(c.atlas)) ? c : null; }
   function prop(g, cv, k, x, y, anchor, flip) { // a piece of the cave atlas: anchor "top" hangs from y, "bottom" stands on it
     const r = cv.r[k]; if (!r) return;
     const dx = Math.round(x - r[2] / 2), dy = anchor === "top" ? y : y - r[3];
@@ -718,7 +718,7 @@ function reeds(){
         const yb = Y(s.y + s.h);
         for (const [p, q] of openEdge(s, s.y + s.h, true)) {
           const rx = X(p), rw = X(q) - rx; if (rw <= 0) continue;
-          if (cv) { // Robert's cave roof hangs under it
+          if (cv && cv.roof) { // Robert's cave roof hangs under it
             g.save(); g.beginPath(); g.rect(rx, yb - 12, rw, cv.roof.height); g.clip();
             tiled(g, cv.roof, cam.x / 2, yb - 12, lw); g.restore();
           } else { // the roof of a cave: roots and drips hang from it
@@ -728,7 +728,7 @@ function reeds(){
         }
       }
     }
-    if (cv) { // the cave props: hanging from the roof, standing on whatever floor is under them
+    if (cv && cv.atlas) { // the cave props: hanging from the roof, standing on whatever floor is under them
       const HANG = ["hang1", "hang2", "hang3"], STAND = ["stand1", "stand2", "stand3", "stand4", "stand5"];
       for (const d of lay.deco) {
         if (!vis(d.x - 40, 80)) continue;
@@ -759,7 +759,7 @@ function reeds(){
       g.fillStyle = "#4a3624"; g.fillRect(X(wx), y0, 4, y1 - y0);
       g.fillStyle = "#6b5034"; g.fillRect(X(wx), y0, 1, y1 - y0);
     }
-    const cvr = World.layered && caveArt();
+    const cv0 = World.layered && caveArt(), cvr = cv0 && cv0.atlas && cv0.r.trap ? cv0 : null; // (rubble and trapdoors need the atlas)
     for (const s of solids) if (s.rubble && cvr && vis(s.x - 20, s.w + 40)) prop(g, cvr, "rubble" + s.rubble, X(s.x + s.w / 2), Y(s.y + s.h) + 2, "bottom"); // a fork's blocked floor: Robert's rubble
     for (const s of solids) if (s.kind === "stone" && !(s.rubble && cvr) && vis(s.x, s.w)) g.drawImage(art(s, () => pa && pa.rects.block3 ? block(Math.round(s.w / 2), Math.round(s.h / 2)) : stone(s.w / 2, s.h / 2), pa && pa.rects.block3 ? tag : "code"), X(s.x), Y(s.y)); // a map without its blocks yet keeps the code stone
     if (!World.layered) { g.fillStyle = "#181210"; g.fillRect(0, fy + 60, lw, Math.max(0, lh - fy - 60)); tiled(g, L.ground, cam.x / 2, fy - 8, lw); }
