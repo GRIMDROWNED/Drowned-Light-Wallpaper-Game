@@ -512,7 +512,7 @@ function reeds(){
     ] },
     // map 7, the Jade Hollow: Robert's full set (2026-11-26): cavern sky, ruins, crystals and eyed roots, his walkways,
     // posts and blocks (post3's crystal crown would repeat when stretched; the caged lantern is cut but not placed yet)
-    jade: { reeds: false, sky: true, plats: true, ground: "jade", top: "#04100c", fog: "#0c2a20", wisp: ["#7affc0", "#2a8a5a"],
+    jade: { reeds: false, sky: true, plats: true, blink: ["sky", "atlas"], ground: "jade", top: "#04100c", fog: "#0c2a20", wisp: ["#7affc0", "#2a8a5a"],
       posts: ["post1", "post2", "post4"], rows: [
       { f: 0.6, ty: 0.84, sink: 2, gap: [-10, 70], pick: ["jarch", "jroot", "jcrystal", "jpillar", "jcpillar", "jstub"] },
       { f: 1, ty: 1, sink: 2, gap: [120, 380], pick: ["jcry1", "jcry2", "jcry3", "jeye", "jknot", "jcry1", "jcry3"] },
@@ -540,6 +540,7 @@ function reeds(){
       T.rects = sc ? sc.atlas : {};
       if (T.sky) T.skyImg = img(`assets/scenery/${themeName}/sky.png`);
       if (T.far) T.farImg = img(`assets/scenery/${themeName}/far.png`);
+      if (T.blink) T.blinks = [0, 1, 2].map((k) => Object.fromEntries(T.blink.map((n) => [n, img(`assets/scenery/${themeName}/${n}-b${k}.png`)]))); // the eyes in its background (tools/blink_scenery.py)
       const ca = (DS.CAVEART || {})[themeName]; // Robert's cave art for the layered levels (tools/cut_caves.py)
       if (ca) { const d = `assets/scenery/${themeName}/cave/`; T.cave = { wall: img(d + "wall.png"), earth: img(d + "earth.png"), roof: ca.roof && img(d + "roof.png"), top: ca.top && img(d + "top.png"), topSurf: ca.top ? ca.top[2] : 0, atlas: ca.atlas && img(d + "atlas.png"), r: ca.atlas || {} };
         if (ca.blink) T.cave.blinks = Array.from({ length: ca.blink[0] }, (_, k) => { const o = {}; for (const n of ca.blink[1]) o[n] = img(d + n + `-b${k}.png`); return o; }); } // the Jade Hollow's eyes: the same pictures with a third of the eyes shut // (a map can have only some of its pictures yet: the rest stays code-drawn)
@@ -569,32 +570,44 @@ function reeds(){
   function art(o, make, tag) { let e = L.cache.get(o); if (!e || e.tag !== tag) { e = { c: make(), tag }; L.cache.set(o, e); } return e.c; }
   function tiled(g, img, off, y, lw) { const tw = img.width || TILE, x0 = -((Math.round(off) % tw) + tw) % tw; for (let x = x0; x < lw; x += tw) g.drawImage(img, x, Math.round(y)); }
   // a picture that doesn't repeat seamlessly: every other copy mirrored, so the edges always meet
-  function pingpong(g, img, off, y, lw) {
+  // (sy, sh, dh: only rows sy..sy+sh of it, stretched to dh tall)
+  function pingpong(g, img, off, y, lw, sy = 0, sh = img.height, dh = sh) {
     const w = img.width; if (!w) return;
     const o = Math.round(off), i0 = Math.floor(o / w);
     for (let i = i0, x = i0 * w - o; x < lw; i++, x += w) {
-      if (i & 1) { g.save(); g.translate(x + w, Math.round(y)); g.scale(-1, 1); g.drawImage(img, 0, 0); g.restore(); }
-      else g.drawImage(img, x, Math.round(y));
+      if (i & 1) { g.save(); g.translate(x + w, Math.round(y)); g.scale(-1, 1); g.drawImage(img, 0, sy, w, sh, 0, 0, w, dh); g.restore(); }
+      else g.drawImage(img, 0, sy, w, sh, x, Math.round(y), w, dh);
     }
   }
-  function drawRow(g, row, cx, base, lw) {
+  // a sky picture, and above it (a knight on the top platforms lifts the view past its top edge, which left a hard dark
+  // line under a flat band: Robert 2026-12-03) its top rows drawn on up, fading into the map's top colour
+  function skyUp(g, im, off, y, lw) {
+    pingpong(g, im, off, y, lw);
+    if (y <= 0) return;
+    const h = Math.ceil(y) + 1;
+    pingpong(g, im, off, 0, lw, 0, 2, h);
+    const b = Math.min(h, 40), gr = g.createLinearGradient(0, h - b, 0, h); gr.addColorStop(0, T.top); gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = T.top; g.fillRect(0, 0, lw, h - b); g.fillStyle = gr; g.fillRect(0, h - b, lw, b);
+  }
+  function drawRow(g, row, cx, base, lw, atlas) {
     if (!T.atlas || !T.atlas.complete || !T.atlas.naturalWidth) return;
+    const A = atlas || T.atlas;
     const off = cx * row.f, n = Math.floor((off - 300) / row.len);
     for (let rep = n; rep * row.len - off < lw; rep++) for (const p of row.list) {
       const [sx, sy, w, h] = T.rects[p.k], x = Math.round(rep * row.len + p.x - off), y = Math.round(base - h + row.sink - (row.lift || 0));
       if (x > lw || x + w < 0) continue;
-      if (p.flip) { g.save(); g.translate(x + w, y); g.scale(-1, 1); g.drawImage(T.atlas, sx, sy, w, h, 0, 0, w, h); g.restore(); }
-      else g.drawImage(T.atlas, sx, sy, w, h, x, y, w, h);
+      if (p.flip) { g.save(); g.translate(x + w, y); g.scale(-1, 1); g.drawImage(A, sx, sy, w, h, 0, 0, w, h); g.restore(); }
+      else g.drawImage(A, sx, sy, w, h, x, y, w, h);
     }
   }
 
   function drawBackdrop(g, cam, lw, lh, t) {
     if (!L) build();
-    const fy = Math.round((FLOOR - cam.y) / 2), cx = cam.x / 2, top = fy - GY;
+    const fy = Math.round((FLOOR - cam.y) / 2), cx = cam.x / 2, top = fy - GY, bk = blinking(T.blinks) || {};
     if (T.code) {
       const own = T.skyImg && T.skyImg.naturalWidth; // the map's own sky picture over the code hills (Abyss, until its far/mid come in)
       g.fillStyle = own ? T.top : "#0d1422"; g.fillRect(0, 0, lw, lh);
-      if (own) pingpong(g, T.skyImg, cx * 0.05 + t * 2, Math.max(0, Math.round(top * 0.5)), lw);
+      if (own) skyUp(g, T.skyImg, cx * 0.05 + t * 2, Math.max(0, Math.round(top * 0.5)), lw);
       else {
         g.drawImage(L.sky, 0, Math.max(0, Math.round(top * 0.5))); // tall portrait views: night sky above it
         tiled(g, L.clouds, cx * 0.08 + t * 3, 8 + top * 0.2, lw);
@@ -608,7 +621,7 @@ function reeds(){
     } else {
       g.fillStyle = T.top; g.fillRect(0, 0, lw, lh);
       const sy = Math.max(0, Math.round(top * 0.5));
-      if (T.skyImg && T.skyImg.naturalWidth) pingpong(g, T.skyImg, cx * 0.05 + t * 2, sy, lw);
+      if (T.skyImg && T.skyImg.naturalWidth) skyUp(g, bk.sky || T.skyImg, cx * 0.05 + t * 2, sy, lw);
       if (T.farImg && T.farImg.naturalWidth) { // far silhouettes standing in a fog bank
         const fb = top * 0.7 + GY - 6;
         pingpong(g, T.farImg, cx * 0.3, fb - T.farImg.height, lw);
@@ -616,12 +629,12 @@ function reeds(){
       }
     }
     const wc = T.wisp || ["#d7f08a", "#7f9a50"];
-    for (const row of T.rows) if (row.f < 1) drawRow(g, row, cx, top * row.ty + GY, lw);
+    for (const row of T.rows) if (row.f < 1) drawRow(g, row, cx, top * row.ty + GY, lw, bk.atlas);
     for (const w of L.wisps) {
       const x = ((w.x - cx * 0.7) % TILE + TILE) % TILE, y = Math.round(w.y + top * 0.8 + Math.sin(t * 1.5 + w.p) * 3);
       if (x < lw) { const on = Math.sin(t * 3 + w.p) > -0.3; px(g, x, y, on ? wc[0] : wc[1]); if (on) { px(g, x + 1, y, "#5f7a3c"); px(g, x - 1, y, "#5f7a3c"); } }
     }
-    for (const row of T.rows) if (row.f >= 1) drawRow(g, row, cx, fy, lw);
+    for (const row of T.rows) if (row.f >= 1) drawRow(g, row, cx, fy, lw, bk.atlas);
     if (T.reeds !== false) tiled(g, L.reeds, cx * 0.85, fy - 38, lw); // no marsh reeds indoors or by the lava
   }
   function drawNear() { /* no foreground layer in the pixel style */ }
@@ -680,13 +693,15 @@ function reeds(){
   // the eyes in the caves blink (Robert 2026-12-03; the Jade Hollow and the Abyss's roots): every 4.5 s each third of them
   // shuts for a moment, a third at a time
   function blink(c) {
-    if (!c.blinks) return c;
+    const b = blinking(c.blinks);
+    return b ? Object.assign({}, c, b) : c;
+  }
+  // the blink frame showing now (its pictures all loaded), or null: one third of the eyes shut for 0.2 s, every 1.5 s a third
+  function blinking(list) {
+    if (!list) return null;
     const t = performance.now() / 1000;
-    for (let k = 0; k < c.blinks.length; k++) {
-      if ((t + k * 1.5) % 4.5 >= 0.2) continue;
-      const b = c.blinks[k]; return Object.values(b).every(ready) ? Object.assign({}, c, b) : c;
-    }
-    return c;
+    for (let k = 0; k < list.length; k++) if ((t + k * 1.5) % 4.5 < 0.2) return Object.values(list[k]).every(ready) ? list[k] : null;
+    return null;
   }
   function prop(g, cv, k, x, y, anchor, flip) { // a piece of the cave atlas: anchor "top" hangs from y, "bottom" stands on it
     const r = cv.r[k]; if (!r) return;
