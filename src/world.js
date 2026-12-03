@@ -541,7 +541,7 @@ function reeds(){
       if (T.sky) T.skyImg = img(`assets/scenery/${themeName}/sky.png`);
       if (T.far) T.farImg = img(`assets/scenery/${themeName}/far.png`);
       const ca = (DS.CAVEART || {})[themeName]; // Robert's cave art for the layered levels (tools/cut_caves.py)
-      if (ca) { const d = `assets/scenery/${themeName}/cave/`; T.cave = { wall: img(d + "wall.png"), earth: img(d + "earth.png"), roof: ca.roof && img(d + "roof.png"), atlas: ca.atlas && img(d + "atlas.png"), r: ca.atlas || {} }; } // (a map can have only some of its pictures yet: the rest stays code-drawn)
+      if (ca) { const d = `assets/scenery/${themeName}/cave/`; T.cave = { wall: img(d + "wall.png"), earth: img(d + "earth.png"), roof: ca.roof && img(d + "roof.png"), top: ca.top && img(d + "top.png"), topSurf: ca.top ? ca.top[2] : 0, atlas: ca.atlas && img(d + "atlas.png"), r: ca.atlas || {} }; } // (a map can have only some of its pictures yet: the rest stays code-drawn)
       const r = rng(themeName.length * 131 + 7);
       for (const row of T.rows) {
         row.list = []; let x = 0;
@@ -674,7 +674,7 @@ function reeds(){
   // roots hanging from the cave roofs (src/rooms.js)
   // the map's cave pictures once they have all loaded (else the code rock)
   const ready = (i) => i && i.complete && i.naturalWidth;
-  function caveArt() { const c = T.cave; return c && ready(c.wall) && ready(c.earth) && (!c.roof || ready(c.roof)) && (!c.atlas || ready(c.atlas)) ? c : null; }
+  function caveArt() { const c = T.cave; return c && ready(c.wall) && ready(c.earth) && (!c.roof || ready(c.roof)) && (!c.top || ready(c.top)) && (!c.atlas || ready(c.atlas)) ? c : null; }
   function prop(g, cv, k, x, y, anchor, flip) { // a piece of the cave atlas: anchor "top" hangs from y, "bottom" stands on it
     const r = cv.r[k]; if (!r) return;
     const dx = Math.round(x - r[2] / 2), dy = anchor === "top" ? y : y - r[3];
@@ -710,6 +710,10 @@ function reeds(){
         // (with the map's painted earth, only the grass lip of the code strip: its dirt bands clashed with the art)
         for (const [p, q] of openEdge(s, s.y, false)) {
           const gx = X(p), gw = X(q) - gx; if (gw <= 0) continue;
+          if (cv && cv.top) { // Robert's ground edge (C7): its walking line on the ground's top
+            const ty = y - cv.topSurf; g.save(); g.beginPath(); g.rect(gx, ty, gw, cv.top.height); g.clip();
+            tiled(g, cv.top, cam.x / 2, ty, lw); g.restore(); continue;
+          }
           g.save(); g.beginPath(); g.rect(gx, y - 8, gw, cv ? 14 : Math.min(h, 64) + 8); g.clip();
           tiled(g, L.ground, cam.x / 2, y - 8, lw); g.restore();
         }

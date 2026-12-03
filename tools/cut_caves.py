@@ -18,6 +18,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 MAPS = ["mire", "reaches", "abyss", "spires", "mines", "throne", "jade"]  # (cut only the maps whose pictures are back)
 TILE = 192      # the two seamless tiles, px square
 ROOF_H = 56     # the roof strip's height, px
+TOP_H = 22      # the ground edge's depth under its walking line, px (about half a knight)
 TRAP_W = 110    # a shaft is 220 world units wide
 RUBBLE_H = 150  # a fork's rubble wall is 300 world units tall
 PROP_H = 34     # the tallest cave prop
@@ -104,6 +105,14 @@ for mp in MAPS:
         # keep the full strip width (a tile) even if its ends were trimmed
         strip = Image.new("RGBA", (round(roof.shape[1] * ROOF_H / roof.shape[0]), ROOF_H), (0, 0, 0, 0)); strip.paste(rim, (0, 0))
         strip.save(os.path.join(out, "roof.png")); data[mp]["roof"] = list(strip.size)
+    if has("ground-top.png"):  # C7: the ground's top edge, laid over the earth along every open surface (2026-12-03)
+        top = key(Image.open(os.path.join(src, "ground-top.png")))
+        on = top[..., 3] > 0; rows = np.where(on.sum(1) > 0)[0]; top = top[rows[0]:rows[-1] + 1]; on = on[rows[0]:rows[-1] + 1]
+        surf = int(np.argmax(on.sum(1) > on.shape[1] * 0.9))  # the walking line: the first row the strip runs nearly all the way across
+        s = TOP_H / (on.shape[0] - surf)
+        im = shrink(top, s)
+        data[mp]["top"] = [im.width, im.height, round(surf * s)]
+        im.save(os.path.join(out, "top.png"))
     items = []
     if has("trapdoor.png"):
         trap = pieces(os.path.join(src, "trapdoor.png"), 2)
