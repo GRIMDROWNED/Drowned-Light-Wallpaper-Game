@@ -660,18 +660,24 @@ function reeds(){
     for (let y = y0 + top; y < y1 - foot; y += midH) { const n = Math.min(midH, y1 - foot - y); g.drawImage(T.atlas, sx, sy + top, W, n, left, y, W, n); }
     g.drawImage(T.atlas, sx, sy + H - foot, W, foot, left, y1 - foot, W, foot);
   }
-  // a stone block of any size, nine-sliced from the big block: mossy top band, edge columns, the masonry repeated inside
+  // where a piece's picture has its walking line (rows of crystals or rubble poking up above it: Spires, Reaches, Jade)
+  const surf = (k) => ((DS.SCENERY[themeName] || {}).surf || {})[k] || 0;
+  // a stone block of any size, nine-sliced from the big block: mossy top band, edge columns, the masonry repeated inside.
+  // Whatever pokes up above the picture's walking line (the Spires' crystals) is drawn above the block's top, so feet
+  // stand on the drawn stone (Robert 2026-12-08); the canvas is that much taller and is drawn that much higher (c.up).
   function block(w, h) {
-    const [sx, sy, W, H] = piece("block3"), t = Math.min(12, h - 3), e = 3, b = 3, c = mk(w, h), g = c.getContext("2d");
-    const iw = W - e * 2, ih = H - t - b;
+    const [sx, sy, W, H] = piece("block3"), s = surf("block3"), t = Math.min(12, h - 3), e = 3, b = 3, c = mk(w, h + s), g = c.getContext("2d");
+    const iw = W - e * 2, ih = H - s - t - b;
     const fill = (srcY, srcH, dy, dh) => { // one band across: left edge, repeated middle, right edge
       g.drawImage(T.atlas, sx, sy + srcY, e, srcH, 0, dy, e, dh);
       for (let x = e; x < w - e; x += iw) { const n = Math.min(iw, w - e - x); g.drawImage(T.atlas, sx + e, sy + srcY, n, srcH, x, dy, n, dh); }
       g.drawImage(T.atlas, sx + W - e, sy + srcY, e, srcH, w - e, dy, e, dh);
     };
-    fill(0, t, 0, t);
-    for (let y = t; y < h - b; y += ih) { const n = Math.min(ih, h - b - y); fill(t, n, y, n); }
-    fill(H - b, b, h - b, b);
+    if (s) fill(0, s, 0, s);
+    fill(s, t, s, t);
+    for (let y = s + t; y < s + h - b; y += ih) { const n = Math.min(ih, s + h - b - y); fill(s + t, n, y, n); }
+    fill(H - b, b, s + h - b, b);
+    c.up = s;
     return c;
   }
 
@@ -793,7 +799,7 @@ function reeds(){
     }
     const cv0 = World.layered && caveArt(), cvr = cv0 && cv0.atlas && cv0.r.trap ? cv0 : null; // (rubble and trapdoors need the atlas)
     for (const s of solids) if (s.rubble && cvr && vis(s.x - 20, s.w + 40)) prop(g, cvr, "rubble" + s.rubble, X(s.x + s.w / 2), Y(s.y + s.h) + 2, "bottom"); // a fork's blocked floor: Robert's rubble
-    for (const s of solids) if (s.kind === "stone" && !(s.rubble && cvr) && vis(s.x, s.w)) g.drawImage(art(s, () => pa && pa.rects.block3 ? block(Math.round(s.w / 2), Math.round(s.h / 2)) : stone(s.w / 2, s.h / 2), pa && pa.rects.block3 ? tag : "code"), X(s.x), Y(s.y)); // a map without its blocks yet keeps the code stone
+    for (const s of solids) if (s.kind === "stone" && !(s.rubble && cvr) && vis(s.x, s.w)) { const c = art(s, () => pa && pa.rects.block3 ? block(Math.round(s.w / 2), Math.round(s.h / 2)) : stone(s.w / 2, s.h / 2), pa && pa.rects.block3 ? tag : "code"); g.drawImage(c, X(s.x), Y(s.y) - (c.up || 0)); } // a map without its blocks yet keeps the code stone
     if (!World.layered) { g.fillStyle = "#181210"; g.fillRect(0, fy + 60, lw, Math.max(0, lh - fy - 60)); tiled(g, L.ground, cam.x / 2, fy - 8, lw); }
     for (const s of solids) {
       if (s.kind !== "wall") continue;
@@ -807,7 +813,7 @@ function reeds(){
       const open = p.openT && DS.G && DS.G.t - p.openT < 0.6, r = cvr.r[open ? "trapOpen" : "trap"];
       if (r) g.drawImage(cvr.atlas, r[0], r[1], r[2], r[3], X(p.x), Y(p.y) - 3, open ? Math.round(r[2] * p.w / 2 / cvr.r.trap[2]) : Math.round(p.w / 2), open ? r[3] : Math.round(r[3] * p.w / 2 / r[2]));
     }
-    for (const p of plats) if (!p.ride && !(p.trap && cvr) && vis(p.x, p.w)) g.drawImage(art(p, () => pa ? walk(Math.round(p.w / 2), p.x) : wood(p.w / 2), tag), X(p.x), Y(p.y) - (pa ? 2 : 0));
+    for (const p of plats) if (!p.ride && !(p.trap && cvr) && vis(p.x, p.w)) g.drawImage(art(p, () => pa ? walk(Math.round(p.w / 2), p.x) : wood(p.w / 2), tag), X(p.x), Y(p.y) - (pa ? Math.max(2, surf("walk")) : 0)); // feet on the plank's drawn top
   }
 
   const World = DS.World = { theme, ARENAS, get themeName() { return themeName; }, W: W0, H, FLOOR, lay, layered: false, tierOf: RM.tierOf,

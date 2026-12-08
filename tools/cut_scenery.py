@@ -157,6 +157,18 @@ def pack(pieces):
     return atlas.crop((0, 0, W, y + row + 1)), rects
 
 
+def surfaces(atlas, rects):
+    """The walking line of each platform piece: the first row its picture runs nearly all the way across. Crystals or
+    rubble poking up above it are drawn above the platform's top, so feet stand on the drawn surface (Robert 2026-12-08:
+    the knight floated over the Spires' blocks)."""
+    A = np.asarray(atlas)[..., 3] > 0; out = {}
+    for k in ("walk", "block3"):
+        if k in rects:
+            x, y, w, h = rects[k]; on = A[y:y + h, x:x + w]
+            out[k] = int(np.argmax(on.sum(1) > w * 0.9))
+    return out
+
+
 data = {}
 for lv, sheets in SHEETS.items():
     os.makedirs(os.path.join(OUT, lv), exist_ok=True)
@@ -189,6 +201,8 @@ for lv, sheets in SHEETS.items():
     atlas, rects = pack(pieces)
     atlas.save(os.path.join(OUT, lv, "atlas.png"))
     data[lv] = {"atlas": rects}
+    sf = surfaces(atlas, rects)
+    if sf: data[lv]["surf"] = sf
     for fn, tall in STRIPS.get(lv, {}).items():
         im = Image.open(os.path.join(SRC, lv, fn)).convert("RGB")
         if fn == "sky.png":
