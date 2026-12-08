@@ -521,7 +521,7 @@
   function loadLevel(n) {
     G.level = n; G.tok++; DS.Loot.clear();
     if (!G.auto && !G.wall) DS.Maps.reached(n); // opens maps on the map select
-    G.checkpoint = 300; G.checkY = Wd.FLOOR; G.clearT = 0; G.seen = new Set(); G.stuck = null; G.detour = null; G.famReward = 0; G.kitReward = null;
+    G.checkpoint = 300; G.checkY = Wd.FLOOR; G.clearT = 0; G.seen = new Set(); G.stuck = null; G.detour = null; G.far = null; G.detourWall = null; G.famReward = 0; G.kitReward = null;
     G.lv = { t: 0, kills: 0, deaths: 0, best: 0, gold: DS.Loot.have("gold"), bag: {} }; // for the level-cleared screen
     G.foes = G.foes.filter((f) => f.d.dummy); G.shots = []; G.zones = [];
     if (G.auto) { Wd.begin(n, 1000 + n * 7919); G.enc = Wd.extend(3600); G.bossX = 0; G.endless = true; }
@@ -667,7 +667,10 @@
         const face = s > 0 ? wall.x : wall.x + wall.w, before = (c) => (face - (s > 0 ? c.x1 : c.x0)) * s > 0 && Math.abs(face - c.x0) < 2400;
         const stair = Wd.lay.conns.find((c) => c.kind === "stair" && before(c)), down = Wd.lay.conns.find((c) => c.kind === "shaft" && c.w && c.y0 === Wd.FLOOR && before(c));
         G.detour = { x: s > 0 ? wall.x + wall.w + 60 : wall.x - 60, wall: face, dir: s, want: stair ? 0 : down ? 2 : 1, cx: down && down.cx, t: G.t };
-        if (!stair && !down) G.stuck = { prog: p.x, t: G.t - 20, force: true }; // no way round: step past it
+        // no way round, or back at the same wall after going round failed (Robert 2026-12-08: the knight ran the same
+        // stair and rooftops in a circle for half an hour, missing the leap past the wall every time): step past it
+        if (!stair && !down || G.detourWall === wall) G.stuck = { prog: p.x, t: G.t - 20, force: true };
+        G.detourWall = wall;
       }
     }
     // hop stones in the way, and the far side of a gap
@@ -761,6 +764,12 @@
     const sp = warrenAt(p), k = sp ? sp.cellAt(p.x, p.y) : -1;
     const prog = sp ? -(k < 0 ? 999 : sp.dist.get(k) || 0) * 1000 : p.x;
     const moved = G.stuck && (G.detour && !sp ? Math.abs(p.x - G.stuck.x) > 80 || Math.abs(p.y - G.stuck.y) > 80 : prog > G.stuck.prog + 80); // (going round a wall: any way counts)
+    // and a watchdog over all of that: outside the warrens the knight must get somewhere new along x every 20 s
+    // (30 s fighting), whatever it is busy with; going round in a circle never does
+    // (kills count as getting somewhere, and a boss fight is left alone)
+    const busy = sp || p.dead || G.far && G.kills > G.far.k || G.foes.some((e) => e.d.boss && !e.dead && Math.abs(e.x - p.x) < 1500);
+    if (!G.far || busy || p.x > G.far.x + 80) G.far = { x: busy ? (G.far ? G.far.x : p.x) : Math.max(p.x, G.far ? G.far.x : 0), t: G.t, k: G.kills };
+    else if (G.t - G.far.t > (fight ? 30 : 20) && !(G.stuck && G.stuck.force)) G.stuck = { prog, t: G.t - 20, force: true };
     if (!G.stuck || !G.stuck.force && (moved || p.dead || !!sp !== !!G.stuck.sp)) { G.stuck = { prog, x: p.x, y: p.y, t: G.t, sp }; return; }
     if (G.t - G.stuck.t < (fight ? 15 : 8)) return;
     puff(p.x, p.y, 10, "rgba(160,180,180,0.6)");
@@ -770,9 +779,15 @@
       const at = k >= 0 && sp.dist.get(k) === 0 ? (sp.outX == null ? { x: sp.b + 70, y: sp.at(k, 0).y } : { x: sp.outX + 255, y: Wd.FLOOR }) : sp.at(to, 0);
       p.x = at.x; p.y = at.y;
     } else {
-      const past = Math.max(p.x, G.detour ? G.detour.x : 0) + 60, seg = Wd.lay.route.find((s) => s.x0 > past) || { x0: past, t: 1 };
-      p.x = Math.max(seg.x0, past) + 60; p.y = Wd.surfaceBelow(p.x, DS.Rooms.floorY[seg.t === 0 ? 0 : 1] - 160);
-      G.detour = null;
+      const past = Math.max(p.x, G.detour ? G.detour.x : 0, G.far ? G.far.x : 0) + 60, seg = Wd.lay.route.find((s) => s.x0 > past) || { x0: past, t: 1 };
+      const fy = DS.Rooms.floorY[seg.t === 0 ? 0 : 1];
+      let x = Math.max(seg.x0, past) + 60;
+      for (let n = 0; n < 6; n++) { // never into (or on top of) a wall: on past it
+        const o = Wd.solids.find((q) => q.kind !== "floor" && x > q.x - 30 && x < q.x + q.w + 30 && q.y < fy - 10 && q.y + q.h > fy - 10);
+        if (!o) break; x = o.x + o.w + 60;
+      }
+      p.x = x; p.y = Wd.surfaceBelow(p.x, fy - 160);
+      G.detour = null; G.far = { x: p.x, t: G.t, k: G.kills };
     }
     p.vx = p.vy = 0;
     puff(p.x, p.y, 10, "rgba(160,180,180,0.6)");
